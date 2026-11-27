@@ -4,7 +4,8 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-27a";
+const VERSION = "2026-11-27b";
+const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
   token: null, email: "", name: "", role: "", session: null, myZones: [], recount: [],
@@ -213,7 +214,7 @@ function renderQueue() {
   $("zoneDone").disabled = n > 0 || S.zone.status !== "数え中";
   const f = $("failInfo");
   f.hidden = !failed.length;
-  f.textContent = failed.map(x => `送れなかった記録：${x.it.body.code || "不明品"} ×${x.it.body.qty || ""} … ${x.msg}`).join("\n");
+  f.textContent = failed.map(x => `送れなかった記録：${x.it.op === "label_mark" ? "ラベルの交換" : `${x.it.body.code || "不明品"} ×${x.it.body.qty || ""}`} … ${x.msg}`).join("\n");
 }
 
 // ---- 区画を数える ----
@@ -233,7 +234,6 @@ function renderZone() {
   const counting = (st === "進行中" && z.status === "数え中") || st === "数え直し";
   $("counting").hidden = !counting;
   $("zoneDone").hidden = st !== "進行中";
-  $("labelBtn").hidden = st !== "進行中";
   $("recountBox").hidden = st !== "数え直し";
   if (st === "数え直し") {
     const ul = $("recountList"); ul.textContent = "";
@@ -273,7 +273,7 @@ async function refreshRecords() {
   const ul = $("records"); ul.textContent = "";
   for (const it of queue(S.zone)) {
     ul.append(h("li", {}, h("span", { class: "t pending" }, "未送信"),
-      h("span", { class: "c pending" }, it.op === "recount_done" ? `${it.body.code} 数え終えた` : `${it.body.code || "不明品"} ×${it.body.qty || ""}`), h("span")));
+      h("span", { class: "c pending" }, it.op === "recount_done" ? `${it.body.code} 数え終えた` : it.op === "label_mark" ? "ラベルの交換が必要" : `${it.body.code || "不明品"} ×${it.body.qty || ""}${it.body.label_kind ? "（ラベル要対応）" : ""}`), h("span")));
   }
   for (const r of j.records) {
     const label = `${r.code} ×${r.qty}${r.label ? "（ラベル要対応）" : ""}${r.round > 1 ? `（数え直し${r.round - 1}）` : ""}`;
@@ -281,13 +281,26 @@ async function refreshRecords() {
       h("span", { class: "t" }, r.at.slice(11, 19)),
       h("span", { class: "c" + (r.voided ? " voided" : "") }, label, " ", h("span", { class: "small" }, itemName(r.code))),
       r.voided ? h("span", { class: "small" }, "取り消し") :
-        (S.session.status === "数え直し" && r.round !== S.session.round) ? h("span") :
-        h("button", { class: "small-btn", on: { click: () => voidRecord(r) } }, "取り消す")));
+        h("span", { class: "acts" },
+          (r.label || markedSoon(r.op_id)) ? null :
+            h("button", { class: "small-btn warn", on: { click: () => markLabel(r.op_id, r.code) } }, "ラベル"),
+          (S.session.status === "数え直し" && r.round !== S.session.round) ? null :
+            h("button", { class: "small-btn", on: { click: () => voidRecord(r) } }, "取り消す"))));
   }
   if (!ul.children.length) ul.append(h("li", { class: "small" }, "まだ記録がありません"));
   const uu = $("unknowns"); uu.textContent = "";
   $("unknownHead").hidden = !j.unknown.length;
   for (const u of j.unknown) uu.append(h("li", {}, h("span", { class: "t" }, u.at.slice(11, 19)), h("span", {}, `不明品 ×${u.qty}　${u.memo}（${u.kind}）`), h("span")));
+}
+// 「ラベルの交換が必要」を付ける。読んだ記録と同じ列に並べて送るので、あとから押しても、電波が悪くても届く
+function markedSoon(opId) { return !!S.zone && queue(S.zone).some(x => x.op === "label_mark" && x.body.target_op_id === opId); }
+function markLabel(opId, code) {
+  if (markedSoon(opId)) return;
+  enqueue("label_mark", { target_op_id: opId });
+  const b = [...$("result").querySelectorAll("button.swap")].find(x => x.dataset.op === opId);
+  if (b) b.replaceWith(h("span", { class: "swap-done" }, "ラベル要対応にしました"));
+  banner(`${code} をラベル要対応にしました。`);
+  setTimeout(() => banner(""), 2500);
 }
 async function voidRecord(r) {
   if (!confirm(`${r.code} ×${r.qty} の記録を取り消しますか？`)) return;
@@ -304,9 +317,14 @@ function record(code, qty, method, labelKind) {
   }
   const body = { code, qty, method };
   if (labelKind) body.label_kind = labelKind;
-  enqueue("scan", body);
+  const item = enqueue("scan", body);
   const nm = itemName(code);
   setResult(nm ? "ok" : "warn", `${code} ×${qty}`, nm || "写しにない品番です（記録はします。あとで店長が確かめます）", stockText(code));
+  const res = $("result");
+  if (labelKind) res.append(h("span", { class: "swap-done" }, "ラベル要対応にしました"));
+  else {
+    res.append(h("button", { class: "warn swap", "data-op": item.body.op_id, on: { click: () => markLabel(item.body.op_id, code) } }, "ラベルを替える"));
+  }
   beep(nm ? 1 : 2);
   navigator.vibrate?.(60);
   return true;
@@ -465,7 +483,7 @@ function search(text, listEl, pick) {
 }
 
 // ---- 手で入れる ----
-$("manualBtn").onclick = () => { $("manualPanel").hidden = false; $("labelPanel").hidden = true; $("manualCode").focus(); };
+$("manualBtn").onclick = () => { $("manualPanel").hidden = false; $("manualCode").focus(); };
 $("manualClose").onclick = () => { $("manualPanel").hidden = true; };
 $("manualCode").oninput = () => { const c = toCode($("manualCode").value); $("manualName").textContent = c.ok ? [itemName(c.code) || "写しにない品番です", stockText(c.code)].filter(Boolean).join("　") : ""; };
 $("searchName").oninput = () => search($("searchName").value, $("searchList"), code => { $("manualCode").value = code; $("manualCode").oninput(); $("searchList").textContent = ""; });
@@ -475,41 +493,7 @@ $("manualOk").onclick = () => {
   const n = Number($("manualQty").value);
   if (!Number.isInteger(n) || n < 1 || n > 999) return alert("数は 1〜999 で入れてください。");
   const method = $("searchName").value.trim() ? "search" : "manual";
-  if (record(c.code, n, method)) { $("manualCode").value = ""; $("manualQty").value = 1; $("searchName").value = ""; $("manualName").textContent = ""; $("searchList").textContent = ""; }
-};
-
-// ---- ラベルに問題あり ----
-$("labelBtn").onclick = () => {
-  const sel = $("labelKind"); sel.textContent = "";
-  for (const k of S.labelKinds) sel.append(h("option", {}, k));
-  const last = S.lastCode;
-  $("labelLast").hidden = !last;
-  if (last) $("labelLast").textContent = `さっき読んだ ${last}（${itemName(last) || "写しにない品番"}）にする`;
-  $("labelPanel").hidden = false; $("manualPanel").hidden = true;
-  $("labelPanel").scrollIntoView({ behavior: "smooth" });
-};
-$("labelLast").onclick = () => { $("labelCode").value = S.lastCode; $("labelCode").oninput(); };
-$("labelClose").onclick = () => { $("labelPanel").hidden = true; };
-$("labelCode").oninput = () => { const c = toCode($("labelCode").value); $("labelName").textContent = c.ok ? (itemName(c.code) || "写しにない品番です") : ""; };
-$("labelSearch").oninput = () => search($("labelSearch").value, $("labelSearchList"), code => { $("labelCode").value = code; $("labelCode").oninput(); $("labelSearchList").textContent = ""; });
-$("labelOk").onclick = () => {
-  const c = toCode($("labelCode").value);
-  if (!c.ok) return alert("品番が正しくありません：" + c.why);
-  const n = Number($("labelQty").value);
-  if (!Number.isInteger(n) || n < 1 || n > 999) return alert("数は 1〜999 で入れてください。");
-  const method = $("labelSearch").value.trim() ? "search" : "manual";
-  if (record(c.code, n, method, $("labelKind").value)) {
-    $("labelCode").value = ""; $("labelSearch").value = ""; $("labelQty").value = 1; $("labelName").textContent = ""; $("labelPanel").hidden = true;
-  }
-};
-$("unknownOk").onclick = () => {
-  const memo = $("unknownMemo").value.trim();
-  if (!memo) return alert("特徴を書いてください（例：白い鉢 6号 斑入りの葉）。");
-  const n = Number($("labelQty").value);
-  if (!Number.isInteger(n) || n < 1 || n > 999) return alert("数は 1〜999 で入れてください。");
-  enqueue("unknown_item", { qty: n, label_kind: $("labelKind").value, memo });
-  setResult("warn", `不明品 ×${n}`, memo);
-  $("unknownMemo").value = ""; $("labelQty").value = 1; $("labelPanel").hidden = true;
+  if (record(c.code, n, method, $("manualSwap").checked ? LABEL_SWAP : "")) { $("manualCode").value = ""; $("manualQty").value = 1; $("searchName").value = ""; $("manualName").textContent = ""; $("searchList").textContent = ""; $("manualSwap").checked = false; }
 };
 
 // ---- ラベル要対応の一覧 ----

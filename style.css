@@ -71,3 +71,8 @@ input[type=range] { width: 160px; }
 details summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 details[open] { display: grid; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .guide { transition: none; } }
+.row.check input[type=checkbox] { width: 22px; height: 22px; }
+.log .acts { display: flex; gap: 6px; }
+.log .swap-tag { color: var(--warn); font-weight: 700; }
+.result button.swap { justify-self: start; margin-top: 6px; }
+.result .swap-done { color: var(--warn); font-weight: 700; margin-top: 6px; }

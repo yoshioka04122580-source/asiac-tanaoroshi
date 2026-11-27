@@ -87,10 +87,9 @@
           <button class="main" id="qtyOk">登録する</button>
           <button id="qtyCancel">やめる</button>
         </div>
-        <p class="hint-slow" id="slowHint" hidden>読めないときは、少し離す・斜めにして光の反射をよける・ライトを点けてみてください。それでもだめなら「ラベルに問題あり」へ。</p>
+        <p class="hint-slow" id="slowHint" hidden>読めないときは、少し離す・斜めにして光の反射をよける・ライトを点けてみてください。それでもだめなら「手で入れる・品名で探す」へ。</p>
         <div class="btns">
           <button id="manualBtn">手で入れる・品名で探す</button>
-          <button id="labelBtn" class="warn">ラベルに問題あり</button>
         </div>
       </div>
 
@@ -101,31 +100,12 @@
         <label class="row">品名で探す <input type="text" id="searchName" placeholder="名前の一部" autocomplete="off"></label>
         <ul class="list" id="searchList"></ul>
         <label class="row">数 <input type="number" id="manualQty" min="1" max="999" value="1" inputmode="numeric"></label>
+        <label class="row check"><input type="checkbox" id="manualSwap"> ラベルの交換が必要</label>
         <p class="small" id="manualName"></p>
         <div class="btns">
           <button class="main" id="manualOk">登録する</button>
           <button id="manualClose">閉じる</button>
         </div>
-      </div>
-
-      <!-- ラベルに問題あり -->
-      <div class="panel" id="labelPanel" hidden>
-        <strong>ラベルに問題あり</strong>
-        <label class="row">どんな問題？ <select id="labelKind"></select></label>
-        <p class="small">どの商品か分かれば、品番を入れて数えます（あとで貼り直す一覧に入ります）。分からなければ「不明品」にして、特徴を書いてください。</p>
-        <button id="labelLast" hidden></button>
-        <label class="row">品番 <input type="text" id="labelCode" placeholder="A261118007" autocomplete="off" autocapitalize="characters"></label>
-        <label class="row">品名で探す <input type="text" id="labelSearch" placeholder="名前の一部" autocomplete="off"></label>
-        <ul class="list" id="labelSearchList"></ul>
-        <p class="small" id="labelName"></p>
-        <label class="row">数 <input type="number" id="labelQty" min="1" max="999" value="1" inputmode="numeric"></label>
-        <button class="main" id="labelOk">この品番で数える</button>
-        <details>
-          <summary>どの商品か分からない（不明品）</summary>
-          <label class="row">特徴 <input type="text" id="unknownMemo" maxlength="50" placeholder="白い鉢 6号 斑入りの葉"></label>
-          <button class="main" id="unknownOk">不明品として残す</button>
-        </details>
-        <button id="labelClose">閉じる</button>
       </div>
 
       <div class="panel">
