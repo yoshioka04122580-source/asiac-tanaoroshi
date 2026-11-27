@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-28a";
+const VERSION = "2026-11-28b";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -319,10 +319,10 @@ function resultDone(opId, cls, text) {
   else b.filter(x => x.classList.contains("swap")).forEach(x => x.replaceWith(h("span", { class: cls }, text)));
 }
 // max は記録の数。2以上なら、替える枚数を聞く（最初は全部）
-function markLabel(opId, code, max) {
+function markLabel(opId, code, max, preset) {  // preset：枚数が決まっていれば聞かない
   if (markedSoon(opId) || voidSoon(opId)) return false;
-  let n = max;
-  if (max > 1) {
+  let n = preset || max;
+  if (max > 1 && !preset) {
     const a = prompt(`${code} の ${max} 個のうち、ラベルを替えるのは何枚ですか？`, String(max));
     if (a === null) return false;
     n = Number(String(a).normalize("NFKC").trim());
@@ -349,7 +349,7 @@ function voidRecord(opId, code, qty) {
 const streak = { code: "", n: 0, op: "" };
 
 // 品番が決まったら記録する（qty 省略で1個）
-function record(code, qty, method, labelKind) {
+function record(code, qty, method, labelKind, labelQty) {
   if (S.session.status === "数え直し" && !S.recount.includes(code)) {
     setResult("ng", code, "この品番は数え直しの対象ではありません。"); beep(2); flash(false); return false;
   }
@@ -373,7 +373,7 @@ function record(code, qty, method, labelKind) {
   res.classList.remove("pop"); void res.offsetWidth; res.classList.add("pop");
   flash(true);
   okBadge(nm ? "ok" : "warn", `✓ ${qty}個`, streak.n > qty ? `続けて ${streak.n} 個目` : "");
-  if (askSwap) markLabel(opId, code, qty);
+  if (askSwap) markLabel(opId, code, qty, labelQty);
   beep(nm ? 1 : 2);
   navigator.vibrate?.(60);
   return true;
@@ -548,13 +548,31 @@ $("manualBtn").onclick = () => { $("manualPanel").hidden = false; $("manualCode"
 $("manualClose").onclick = () => { $("manualPanel").hidden = true; };
 $("manualCode").oninput = () => { const c = toCode($("manualCode").value); $("manualName").textContent = c.ok ? [itemName(c.code) || "写しにない品番です", stockText(c.code)].filter(Boolean).join("　") : ""; };
 $("searchName").oninput = () => search($("searchName").value, $("searchList"), code => { $("manualCode").value = code; $("manualCode").oninput(); $("searchList").textContent = ""; });
+// ラベルの交換にチェックすると枚数の欄が出る。枚数は、自分で変えるまでは「数」と同じにしておく
+let swapQtyTouched = false;
+function syncSwapBox() {
+  $("manualSwapBox").hidden = !$("manualSwap").checked;
+  if (!swapQtyTouched) $("manualSwapQty").value = $("manualQty").value || 1;
+}
+$("manualSwap").onchange = syncSwapBox;
+$("manualQty").oninput = syncSwapBox;
+$("manualSwapQty").oninput = () => { swapQtyTouched = true; };
 $("manualOk").onclick = () => {
   const c = toCode($("manualCode").value);
   if (!c.ok) return alert("品番が正しくありません：" + c.why);
-  const n = Number($("manualQty").value);
+  const n = Number($("manualQty").value.trim() || 1);  // 空なら1個
   if (!Number.isInteger(n) || n < 1 || n > 999) return alert("数は 1〜999 で入れてください。");
+  const swap = $("manualSwap").checked;
+  let k = 0;
+  if (swap) {
+    k = Number($("manualSwapQty").value.trim() || n);
+    if (!Number.isInteger(k) || k < 1 || k > n) return alert(`替えるラベルの枚数は 1〜${n} で入れてください。`);
+  }
   const method = $("searchName").value.trim() ? "search" : "manual";
-  if (record(c.code, n, method, $("manualSwap").checked ? LABEL_SWAP : "")) { $("manualCode").value = ""; $("manualQty").value = 1; $("searchName").value = ""; $("manualName").textContent = ""; $("searchList").textContent = ""; $("manualSwap").checked = false; }
+  if (record(c.code, n, method, swap ? LABEL_SWAP : "", k)) {
+    $("manualCode").value = ""; $("manualQty").value = 1; $("searchName").value = ""; $("manualName").textContent = ""; $("searchList").textContent = "";
+    $("manualSwap").checked = false; swapQtyTouched = false; syncSwapBox();
+  }
 };
 
 // ---- ラベル要対応の一覧 ----
