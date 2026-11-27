@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-27b";
+const VERSION = "2026-11-27c";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -283,7 +283,7 @@ async function refreshRecords() {
       r.voided ? h("span", { class: "small" }, "取り消し") :
         h("span", { class: "acts" },
           (r.label || markedSoon(r.op_id)) ? null :
-            h("button", { class: "small-btn warn", on: { click: () => markLabel(r.op_id, r.code) } }, "ラベル"),
+            h("button", { class: "small-btn warn", on: { click: () => { if (markLabel(r.op_id, r.code, r.qty)) refreshRecords(); } } }, "ラベル"),
           (S.session.status === "数え直し" && r.round !== S.session.round) ? null :
             h("button", { class: "small-btn", on: { click: () => voidRecord(r) } }, "取り消す"))));
   }
@@ -294,13 +294,23 @@ async function refreshRecords() {
 }
 // 「ラベルの交換が必要」を付ける。読んだ記録と同じ列に並べて送るので、あとから押しても、電波が悪くても届く
 function markedSoon(opId) { return !!S.zone && queue(S.zone).some(x => x.op === "label_mark" && x.body.target_op_id === opId); }
-function markLabel(opId, code) {
-  if (markedSoon(opId)) return;
-  enqueue("label_mark", { target_op_id: opId });
+// max は記録の数。2以上なら、替える枚数を聞く（最初は全部）
+function markLabel(opId, code, max) {
+  if (markedSoon(opId)) return false;
+  let n = max;
+  if (max > 1) {
+    const a = prompt(`${code} の ${max} 個のうち、ラベルを替えるのは何枚ですか？`, String(max));
+    if (a === null) return false;
+    n = Number(String(a).normalize("NFKC").trim());
+    if (!Number.isInteger(n) || n < 1 || n > max) { alert(`1〜${max} で入れてください。`); return false; }
+  }
+  enqueue("label_mark", { target_op_id: opId, qty: n });
+  const done = `ラベル要対応にしました${max > 1 ? `（${n}枚）` : ""}`;
   const b = [...$("result").querySelectorAll("button.swap")].find(x => x.dataset.op === opId);
-  if (b) b.replaceWith(h("span", { class: "swap-done" }, "ラベル要対応にしました"));
-  banner(`${code} をラベル要対応にしました。`);
+  if (b) b.replaceWith(h("span", { class: "swap-done" }, done));
+  banner(`${code} をラベル要対応にしました${max > 1 ? `（${n}枚）` : ""}。`);
   setTimeout(() => banner(""), 2500);
+  return true;
 }
 async function voidRecord(r) {
   if (!confirm(`${r.code} ×${r.qty} の記録を取り消しますか？`)) return;
@@ -316,14 +326,17 @@ function record(code, qty, method, labelKind) {
     setResult("ng", code, "この品番は数え直しの対象ではありません。"); beep(2); return false;
   }
   const body = { code, qty, method };
-  if (labelKind) body.label_kind = labelKind;
+  // 2個以上でラベルの交換が必要なら、枚数を聞いてから別に付ける
+  const askSwap = !!labelKind && qty > 1;
+  if (labelKind && !askSwap) body.label_kind = labelKind;
   const item = enqueue("scan", body);
   const nm = itemName(code);
   setResult(nm ? "ok" : "warn", `${code} ×${qty}`, nm || "写しにない品番です（記録はします。あとで店長が確かめます）", stockText(code));
   const res = $("result");
-  if (labelKind) res.append(h("span", { class: "swap-done" }, "ラベル要対応にしました"));
+  if (labelKind && !askSwap) res.append(h("span", { class: "swap-done" }, "ラベル要対応にしました"));
   else {
-    res.append(h("button", { class: "warn swap", "data-op": item.body.op_id, on: { click: () => markLabel(item.body.op_id, code) } }, "ラベルを替える"));
+    res.append(h("button", { class: "warn swap", "data-op": item.body.op_id, on: { click: () => markLabel(item.body.op_id, code, qty) } }, "ラベルを替える"));
+    if (askSwap) markLabel(item.body.op_id, code, qty);
   }
   beep(nm ? 1 : 2);
   navigator.vibrate?.(60);
