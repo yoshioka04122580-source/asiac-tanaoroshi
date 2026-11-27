@@ -4,11 +4,11 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-23a";
+const VERSION = "2026-11-27a";
 const $ = id => document.getElementById(id);
 const S = {
   token: null, email: "", name: "", role: "", session: null, myZones: [], recount: [],
-  places: {}, labelKinds: [], names: new Map(), zone: null, lastCode: null,
+  places: {}, labelKinds: [], names: new Map(), stock: new Map(), zone: null, lastCode: null,
 };
 
 // ---- 小さな道具 ----
@@ -35,6 +35,8 @@ function hex(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return
 function placeName(p) { return S.places[p] || p; }
 function zoneName(z) { return placeName(z.place) + (z.area ? " / " + z.area : ""); }
 function itemName(code) { return S.names.get(code) || ""; }
+// 棚卸しを始めたときの STORES の数（全部の場所の合計）
+function stockText(code) { const q = S.stock.get(code); return q === undefined ? "" : `STORES（開始時・全部の場所）：${q} 個`; }
 
 // asiac のラベル（200＋日付6桁＋連番3桁＋チェック数字）か品番（A＋9桁）を品番にそろえる
 function toCode(raw) {
@@ -136,7 +138,9 @@ async function loadHome() {
     info.textContent = `${S.session.id}　${S.session.status}${S.session.trial ? "（試し）" : ""}　場所：${S.session.places.map(placeName).join("、")}`;
     if (!S.names.size || S.namesFor !== S.session.id) {
       const sn = await must("snapshot", { session_id: S.session.id });
-      S.names = new Map(sn.items); S.namesFor = S.session.id;
+      S.names = new Map(sn.items.map(x => [x[0], x[1]]));
+      S.stock = new Map(sn.items.filter(x => typeof x[2] === "number").map(x => [x[0], x[2]]));
+      S.namesFor = S.session.id;
     }
   }
   const ul = $("myZones"); ul.textContent = "";
@@ -302,7 +306,7 @@ function record(code, qty, method, labelKind) {
   if (labelKind) body.label_kind = labelKind;
   enqueue("scan", body);
   const nm = itemName(code);
-  setResult(nm ? "ok" : "warn", `${code} ×${qty}`, nm || "写しにない品番です（記録はします。あとで店長が確かめます）");
+  setResult(nm ? "ok" : "warn", `${code} ×${qty}`, nm || "写しにない品番です（記録はします。あとで店長が確かめます）", stockText(code));
   beep(nm ? 1 : 2);
   navigator.vibrate?.(60);
   return true;
@@ -409,7 +413,7 @@ function onRead(raw, now) {
   if ($("mode").value === "qty") {
     pausedForQty = true; pendingCode = c.code;
     const nm = itemName(c.code);
-    setResult(nm ? "ok" : "warn", c.code, nm || "写しにない品番です（記録はします）");
+    setResult(nm ? "ok" : "warn", c.code, nm || "写しにない品番です（記録はします）", stockText(c.code));
     $("qty").value = 1; $("qtyBox").hidden = false; $("qty").focus(); $("qty").select();
     beep(1);
   } else {
@@ -426,12 +430,13 @@ $("qtyCancel").onclick = () => { $("qtyBox").hidden = true; pausedForQty = false
 $("camStart").onclick = startCamera;
 $("camStop").onclick = stopCamera;
 
-function setResult(kind, main, note) {
+function setResult(kind, main, note, stock) {
   const el = $("result");
   el.className = "result" + (kind === "ok" ? " ok" : kind === "ng" ? " ng" : kind === "warn" ? " warn" : "");
   el.textContent = "";
   if (kind === "note") return el.append(h("span", { class: "note" }, main));
   el.append(h("span", { class: "code" }, main), h("span", { class: kind === "ok" ? "name" : "note" }, note || ""));
+  if (stock) el.append(h("span", { class: "stock" }, stock));
 }
 function flash() { const g = $("guide"); g.classList.add("hit"); setTimeout(() => g.classList.remove("hit"), 400); }
 let audio = null;
@@ -462,7 +467,7 @@ function search(text, listEl, pick) {
 // ---- 手で入れる ----
 $("manualBtn").onclick = () => { $("manualPanel").hidden = false; $("labelPanel").hidden = true; $("manualCode").focus(); };
 $("manualClose").onclick = () => { $("manualPanel").hidden = true; };
-$("manualCode").oninput = () => { const c = toCode($("manualCode").value); $("manualName").textContent = c.ok ? (itemName(c.code) || "写しにない品番です") : ""; };
+$("manualCode").oninput = () => { const c = toCode($("manualCode").value); $("manualName").textContent = c.ok ? [itemName(c.code) || "写しにない品番です", stockText(c.code)].filter(Boolean).join("　") : ""; };
 $("searchName").oninput = () => search($("searchName").value, $("searchList"), code => { $("manualCode").value = code; $("manualCode").oninput(); $("searchList").textContent = ""; });
 $("manualOk").onclick = () => {
   const c = toCode($("manualCode").value);

@@ -49,6 +49,7 @@ input[type=range] { width: 160px; }
 .result .name { font-weight: 700; }
 .result.ok .code { color: var(--ok); } .result.ng .code { color: var(--ng); } .result.warn .code { color: var(--warn); }
 .result .note { color: var(--muted); font-size: 13px; }
+.result .stock { font-size: 15px; font-weight: 700; }
 .qty { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .hint-slow { margin: 0; color: var(--warn); font-size: 13px; }
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
