@@ -53,6 +53,8 @@
         <strong id="zoneTitle"></strong>
         <span class="tag" id="zoneStatus"></span>
       </div>
+      <p class="qbadge" id="queueInfo"></p>
+      <p class="ng-text" id="failInfo" hidden></p>
       <button class="main" id="zoneStart" hidden>この区画を数え始める</button>
       <div id="recountBox" hidden>
         <p class="small">数え直しの品番です。この区画にある分を読み直し、終わったら「この区画で数え終えた」を押してください（0個のときも押します）。</p>
@@ -61,11 +63,12 @@
     </div>
 
     <div id="counting" hidden>
-      <div class="cam" id="cam">
+      <div class="cam off" id="cam">
         <video id="video" playsinline muted autoplay></video>
         <div class="guide" id="guide" hidden></div>
+        <div class="okbadge" id="okBadge" hidden></div>
         <div class="hint" id="hint" hidden>白い枠の中にバーコードを入れてください</div>
-        <div class="idle" id="idle">「カメラを始める」を押すと、ここに映ります</div>
+        <div class="idle" id="idle">カメラは止まっています（ここを押しても始まります）</div>
       </div>
       <div class="btns">
         <button class="main" id="camStart">カメラを始める</button>
@@ -77,7 +80,6 @@
       <div class="tools" id="tools" hidden>
         <label class="row" id="zoomBox" hidden>ズーム <input type="range" id="zoom"></label>
         <button id="torch" hidden>ライト</button>
-        <button id="camStop">カメラを止める</button>
       </div>
 
       <div class="panel">
@@ -88,15 +90,14 @@
           <button id="qtyCancel">やめる</button>
         </div>
         <p class="hint-slow" id="slowHint" hidden>読めないときは、少し離す・斜めにして光の反射をよける・ライトを点けてみてください。それでもだめなら「手で入れる・品名で探す」へ。</p>
-        <div class="btns">
-          <button id="manualBtn">手で入れる・品名で探す</button>
-        </div>
+        <button id="manualBtn">手で入れる・品名で探す</button>
       </div>
 
       <!-- 手で入れる -->
       <div class="panel" id="manualPanel" hidden>
         <strong>手で入れる</strong>
-        <label class="row">品番 <input type="text" id="manualCode" placeholder="A261118007" autocomplete="off" autocapitalize="characters"></label>
+        <p class="small">読み取りは止めています。閉じると、また読みます。</p>
+        <label class="row">品番 <input type="text" id="manualCode" placeholder="260408012（A は打たなくてよい）" autocomplete="off" inputmode="numeric" enterkeyhint="done"></label>
         <label class="row">品名で探す <input type="text" id="searchName" placeholder="名前の一部" autocomplete="off"></label>
         <ul class="list" id="searchList"></ul>
         <label class="row">数 <input type="number" id="manualQty" min="1" max="999" value="1" inputmode="numeric"></label>
@@ -111,10 +112,10 @@
       <div class="panel">
         <div class="row-between">
           <strong>この区画の記録</strong>
-          <span class="small" id="queueInfo"></span>
+          <span class="small" id="recordsNote"></span>
         </div>
-        <p class="ng-text" id="failInfo" hidden></p>
         <ul class="log" id="records"></ul>
+        <button id="moreRecords" hidden>もっと見る</button>
         <strong id="unknownHead" hidden>不明品</strong>
         <ul class="log" id="unknowns"></ul>
       </div>

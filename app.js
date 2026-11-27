@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-27c";
+const VERSION = "2026-11-28a";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -41,7 +41,8 @@ function stockText(code) { const q = S.stock.get(code); return q === undefined ?
 
 // asiac のラベル（200＋日付6桁＋連番3桁＋チェック数字）か品番（A＋9桁）を品番にそろえる
 function toCode(raw) {
-  raw = String(raw || "").trim().toUpperCase();
+  raw = String(raw || "").normalize("NFKC").trim().toUpperCase();
+  if (/^\d{9}$/.test(raw)) raw = "A" + raw;  // 品番は A を省いて数字9桁だけでもよい
   if (/^\d{13}$/.test(raw)) {
     let s = 0;
     for (let i = 0; i < 12; i++) s += +raw[i] * (i % 2 ? 3 : 1);
@@ -210,11 +211,14 @@ async function pump() {
 function renderQueue() {
   if (!S.zone) return;
   const n = queue(S.zone).length;
-  $("queueInfo").textContent = n ? `未送信 ${n} 件` : "すべて送信済み";
+  const qi = $("queueInfo");
+  qi.textContent = n ? `未送信 ${n} 件（スマホにためています。つながると自動で送ります）` : "✓ すべて送信済み";
+  qi.classList.toggle("wait", n > 0);
   $("zoneDone").disabled = n > 0 || S.zone.status !== "数え中";
   const f = $("failInfo");
   f.hidden = !failed.length;
-  f.textContent = failed.map(x => `送れなかった記録：${x.it.op === "label_mark" ? "ラベルの交換" : `${x.it.body.code || "不明品"} ×${x.it.body.qty || ""}`} … ${x.msg}`).join("\n");
+  const what = it => it.op === "label_mark" ? "ラベルの交換" : it.op === "void" ? "取り消し" : `${it.body.code || "不明品"} ×${it.body.qty || ""}`;
+  f.textContent = failed.map(x => `送れなかった記録：${what(x.it)} … ${x.msg}`).join("\n");
 }
 
 // ---- 区画を数える ----
@@ -265,38 +269,58 @@ $("zoneDone").onclick = async () => {
 };
 $("backHome").onclick = () => { stopCamera(); S.zone = null; loadHome().catch(e => banner(e.message, true)); };
 
+// 記録の一覧。窓口は新しい順に最大300件を返す。画面には最初30件、「もっと見る」で増やす
+let showN = 30;
+$("moreRecords").onclick = () => { showN += 50; refreshRecords(); };
+function hhmm(at) { return String(at || "").slice(11, 16); }
 async function refreshRecords() {
   if (!S.zone) return;
   let j;
   try { j = await must("my_records", { session_id: S.session.id, place: S.zone.place, area: S.zone.area }); }
   catch (e) { return; }
   const ul = $("records"); ul.textContent = "";
+  const pendingText = it => it.op === "recount_done" ? `${it.body.code} 数え終えた` : it.op === "label_mark" ? "ラベルの交換が必要" :
+    it.op === "void" ? "取り消し" : `${it.body.code || "不明品"} ×${it.body.qty || ""}${it.body.label_kind ? "（ラベル要対応）" : ""}`;
   for (const it of queue(S.zone)) {
-    ul.append(h("li", {}, h("span", { class: "t pending" }, "未送信"),
-      h("span", { class: "c pending" }, it.op === "recount_done" ? `${it.body.code} 数え終えた` : it.op === "label_mark" ? "ラベルの交換が必要" : `${it.body.code || "不明品"} ×${it.body.qty || ""}${it.body.label_kind ? "（ラベル要対応）" : ""}`), h("span")));
-  }
-  for (const r of j.records) {
-    const label = `${r.code} ×${r.qty}${r.label ? "（ラベル要対応）" : ""}${r.round > 1 ? `（数え直し${r.round - 1}）` : ""}`;
     ul.append(h("li", {},
-      h("span", { class: "t" }, r.at.slice(11, 19)),
-      h("span", { class: "c" + (r.voided ? " voided" : "") }, label, " ", h("span", { class: "small" }, itemName(r.code))),
-      r.voided ? h("span", { class: "small" }, "取り消し") :
-        h("span", { class: "acts" },
-          (r.label || markedSoon(r.op_id)) ? null :
-            h("button", { class: "small-btn warn", on: { click: () => { if (markLabel(r.op_id, r.code, r.qty)) refreshRecords(); } } }, "ラベル"),
-          (S.session.status === "数え直し" && r.round !== S.session.round) ? null :
-            h("button", { class: "small-btn", on: { click: () => voidRecord(r) } }, "取り消す"))));
+      it.body.code ? h("span", { class: "nm pending" }, itemName(it.body.code) || "写しにない品番") : null,
+      h("div", { class: "line2" }, h("span", { class: "t pending" }, "未送信"), h("span", { class: "c pending" }, pendingText(it)))));
+  }
+  const list = j.records.slice(0, showN);
+  for (const r of list) {
+    const tags = `${r.label ? "（ラベル要対応）" : ""}${r.round > 1 ? `（数え直し${r.round - 1}）` : ""}`;
+    const canVoid = !(S.session.status === "数え直し" && r.round !== S.session.round) && !voidSoon(r.op_id);
+    ul.append(h("li", {},
+      h("span", { class: "nm" + (r.voided ? " voided" : "") }, itemName(r.code) || "写しにない品番"),
+      h("div", { class: "line2" },
+        h("span", { class: "t" }, hhmm(r.at)),
+        h("span", { class: "c" + (r.voided ? " voided" : "") }, `${r.code} ×${r.qty}`, h("span", { class: "swap-tag" }, tags)),
+        r.voided ? h("span", { class: "small acts" }, "取り消し済み") :
+          h("span", { class: "acts" },
+            (r.label || markedSoon(r.op_id) || voidSoon(r.op_id)) ? null :
+              h("button", { class: "small-btn warn", on: { click: () => { if (markLabel(r.op_id, r.code, r.qty)) refreshRecords(); } } }, "ラベル"),
+            canVoid ? h("button", { class: "small-btn", on: { click: () => voidRecord(r.op_id, r.code, r.qty) } }, "取り消す") : null))));
   }
   if (!ul.children.length) ul.append(h("li", { class: "small" }, "まだ記録がありません"));
+  $("moreRecords").hidden = j.records.length <= showN;
+  $("recordsNote").textContent = j.records.length >= 300 ? "新しい300件まで" : (j.records.length > showN ? `新しい${showN}件` : "");
   const uu = $("unknowns"); uu.textContent = "";
   $("unknownHead").hidden = !j.unknown.length;
-  for (const u of j.unknown) uu.append(h("li", {}, h("span", { class: "t" }, u.at.slice(11, 19)), h("span", {}, `不明品 ×${u.qty}　${u.memo}（${u.kind}）`), h("span")));
+  for (const u of j.unknown) uu.append(h("li", {}, h("span", {}, `${hhmm(u.at)}　不明品 ×${u.qty}　${u.memo}（${u.kind}）`)));
 }
 // 「ラベルの交換が必要」を付ける。読んだ記録と同じ列に並べて送るので、あとから押しても、電波が悪くても届く
 function markedSoon(opId) { return !!S.zone && queue(S.zone).some(x => x.op === "label_mark" && x.body.target_op_id === opId); }
+function voidSoon(opId) { return !!S.zone && queue(S.zone).some(x => x.op === "void" && x.body.target_op_id === opId); }
+// 読んだ直後の結果の欄のボタンを、終わった印に置き換える
+function resultDone(opId, cls, text) {
+  const b = [...$("result").querySelectorAll("[data-op]")].filter(x => x.dataset.op === opId);
+  if (!b.length) return;
+  if (cls === "undone") b.forEach(x => x.closest(".resacts")?.replaceWith(h("span", { class: cls }, text)));
+  else b.filter(x => x.classList.contains("swap")).forEach(x => x.replaceWith(h("span", { class: cls }, text)));
+}
 // max は記録の数。2以上なら、替える枚数を聞く（最初は全部）
 function markLabel(opId, code, max) {
-  if (markedSoon(opId)) return false;
+  if (markedSoon(opId) || voidSoon(opId)) return false;
   let n = max;
   if (max > 1) {
     const a = prompt(`${code} の ${max} 個のうち、ラベルを替えるのは何枚ですか？`, String(max));
@@ -306,41 +330,62 @@ function markLabel(opId, code, max) {
   }
   enqueue("label_mark", { target_op_id: opId, qty: n });
   const done = `ラベル要対応にしました${max > 1 ? `（${n}枚）` : ""}`;
-  const b = [...$("result").querySelectorAll("button.swap")].find(x => x.dataset.op === opId);
-  if (b) b.replaceWith(h("span", { class: "swap-done" }, done));
-  banner(`${code} をラベル要対応にしました${max > 1 ? `（${n}枚）` : ""}。`);
+  resultDone(opId, "swap-done", done);
+  banner(`${code} を${done}。`);
   setTimeout(() => banner(""), 2500);
   return true;
 }
-async function voidRecord(r) {
-  if (!confirm(`${r.code} ×${r.qty} の記録を取り消しますか？`)) return;
-  try {
-    await must("void", { op_id: hex(16), session_id: S.session.id, target_op_id: r.op_id, reason: "数え間違い" });
-    refreshRecords();
-  } catch (e) { banner(e.message, true); }
+// 取り消し。読んだ記録と同じ列に並べて送る（読んだ記録が先に届いてから取り消しが届く）
+function voidRecord(opId, code, qty) {
+  if (voidSoon(opId)) return false;
+  if (!confirm(`${itemName(code) || code}\n${code} ×${qty} の記録を取り消しますか？`)) return false;
+  enqueue("void", { target_op_id: opId, reason: "数え間違い" });
+  if (streak.op === opId) { streak.n -= qty; streak.op = ""; }
+  resultDone(opId, "undone", `取り消しました（${code} ×${qty}）`);
+  return true;
 }
+
+// 同じ品番を続けて読んだ数（画面に「続けて n 個目」と出すだけ。記録には使わない）
+const streak = { code: "", n: 0, op: "" };
 
 // 品番が決まったら記録する（qty 省略で1個）
 function record(code, qty, method, labelKind) {
   if (S.session.status === "数え直し" && !S.recount.includes(code)) {
-    setResult("ng", code, "この品番は数え直しの対象ではありません。"); beep(2); return false;
+    setResult("ng", code, "この品番は数え直しの対象ではありません。"); beep(2); flash(false); return false;
   }
   const body = { code, qty, method };
   // 2個以上でラベルの交換が必要なら、枚数を聞いてから別に付ける
   const askSwap = !!labelKind && qty > 1;
   if (labelKind && !askSwap) body.label_kind = labelKind;
   const item = enqueue("scan", body);
+  const opId = item.body.op_id;
+  if (streak.code === code) streak.n += qty; else { streak.code = code; streak.n = qty; }
+  streak.op = opId;
   const nm = itemName(code);
   setResult(nm ? "ok" : "warn", `${code} ×${qty}`, nm || "写しにない品番です（記録はします。あとで店長が確かめます）", stockText(code));
   const res = $("result");
-  if (labelKind && !askSwap) res.append(h("span", { class: "swap-done" }, "ラベル要対応にしました"));
-  else {
-    res.append(h("button", { class: "warn swap", "data-op": item.body.op_id, on: { click: () => markLabel(item.body.op_id, code, qty) } }, "ラベルを替える"));
-    if (askSwap) markLabel(item.body.op_id, code, qty);
-  }
+  if (streak.n > qty) res.append(h("span", { class: "streak" }, `同じ品番を続けて ${streak.n} 個目`));
+  const acts = h("div", { class: "resacts" });
+  if (labelKind && !askSwap) acts.append(h("span", { class: "swap-done", "data-op": opId }, "ラベル要対応にしました"));
+  else acts.append(h("button", { class: "warn swap", "data-op": opId, on: { click: () => markLabel(opId, code, qty) } }, "ラベルを替える"));
+  acts.append(h("button", { "data-op": opId, on: { click: () => voidRecord(opId, code, qty) } }, "取り消す"));
+  res.append(acts);
+  res.classList.remove("pop"); void res.offsetWidth; res.classList.add("pop");
+  flash(true);
+  okBadge(nm ? "ok" : "warn", `✓ ${qty}個`, streak.n > qty ? `続けて ${streak.n} 個目` : "");
+  if (askSwap) markLabel(opId, code, qty);
   beep(nm ? 1 : 2);
   navigator.vibrate?.(60);
   return true;
+}
+let badgeTimer = 0;
+function okBadge(kind, main, sub) {
+  const b = $("okBadge");
+  if (!running) return;
+  b.className = "okbadge" + (kind === "warn" ? " warn" : "");
+  b.textContent = ""; b.append(main); if (sub) b.append(h("small", {}, sub));
+  b.hidden = false;
+  clearTimeout(badgeTimer); badgeTimer = setTimeout(() => { b.hidden = true; }, 900);
 }
 
 // ---- カメラ ----
@@ -376,10 +421,11 @@ async function startCamera() {
     return setResult("ng", "カメラが使えません", e && e.name === "NotAllowedError" ? "ブラウザの設定で、このページのカメラを許可してください。" : (e.message || String(e)));
   }
   track = stream.getVideoTracks()[0];
+  $("cam").classList.remove("off");
   $("video").srcObject = stream;
   await $("video").play().catch(() => {});
-  $("idle").hidden = true; $("guide").hidden = false; $("hint").hidden = false; $("tools").hidden = false;
-  $("camStart").textContent = "カメラ動作中";
+  $("idle").hidden = true; $("guide").hidden = false; $("hint").hidden = false;
+  $("camStart").disabled = false; $("camStart").textContent = "カメラを止める";
   setupTools();
   try { await navigator.wakeLock?.request("screen"); } catch {}
   beep(0);
@@ -392,11 +438,13 @@ function stopCamera() {
   stream?.getTracks().forEach(t => t.stop());
   stream = null; track = null;
   $("idle").hidden = false; $("guide").hidden = true; $("hint").hidden = true; $("tools").hidden = true; $("slowHint").hidden = true;
+  $("okBadge").hidden = true; $("cam").classList.add("off");
   $("camStart").disabled = false; $("camStart").textContent = "カメラを始める";
 }
 function setupTools() {
   const caps = track.getCapabilities?.() || {};
   $("zoomBox").hidden = !caps.zoom; $("torch").hidden = !caps.torch;
+  $("tools").hidden = !caps.zoom && !caps.torch;
   if (caps.zoom) {
     const z = $("zoom");
     z.min = caps.zoom.min; z.max = caps.zoom.max; z.step = caps.zoom.step || 0.1;
@@ -411,7 +459,7 @@ function setupTools() {
 async function loop() {
   if (!running) return;
   const v = $("video");
-  if (!busy && !pausedForQty && v.readyState >= 2) {
+  if (!busy && !pausedForQty && $("manualPanel").hidden && v.readyState >= 2) {  // 手で入れている間は読まない
     busy = true;
     try {
       // 画面の枠（横80%・縦40%）に当たる所を、元の映像から切り出して読む
@@ -437,15 +485,15 @@ function onRead(raw, now) {
   seenCode = raw; seenAt = now;
   if (again) return;
   waitStart = now; $("slowHint").hidden = true;
-  flash();
   const c = toCode(raw);
-  if (!c.ok) { setResult("ng", raw, c.why); beep(2); return; }
+  if (!c.ok) { setResult("ng", raw, c.why); beep(2); flash(false); return; }
   S.lastCode = c.code;
   if ($("mode").value === "qty") {
     pausedForQty = true; pendingCode = c.code;
     const nm = itemName(c.code);
     setResult(nm ? "ok" : "warn", c.code, nm || "写しにない品番です（記録はします）", stockText(c.code));
     $("qty").value = 1; $("qtyBox").hidden = false; $("qty").focus(); $("qty").select();
+    flash(true); okBadge("warn", "数を入れてください", "");
     beep(1);
   } else {
     record(c.code, 1, "camera");
@@ -458,8 +506,8 @@ $("qtyOk").onclick = () => {
   $("qtyBox").hidden = true; pausedForQty = false; pendingCode = null; seenCode = "";
 };
 $("qtyCancel").onclick = () => { $("qtyBox").hidden = true; pausedForQty = false; pendingCode = null; setResult("note", "やめました。次をかざしてください"); };
-$("camStart").onclick = startCamera;
-$("camStop").onclick = stopCamera;
+$("camStart").onclick = () => running ? stopCamera() : startCamera();
+$("cam").onclick = () => { if (!running && !$("camStart").disabled) startCamera(); };
 
 function setResult(kind, main, note, stock) {
   const el = $("result");
@@ -469,14 +517,14 @@ function setResult(kind, main, note, stock) {
   el.append(h("span", { class: "code" }, main), h("span", { class: kind === "ok" ? "name" : "note" }, note || ""));
   if (stock) el.append(h("span", { class: "stock" }, stock));
 }
-function flash() { const g = $("guide"); g.classList.add("hit"); setTimeout(() => g.classList.remove("hit"), 400); }
+function flash(ok) { const g = $("guide"), c = ok ? "hit" : "miss"; g.classList.add(c); setTimeout(() => g.classList.remove(c), 400); }
 let audio = null;
 function beep(kind) {
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     if (kind === 0) { audio.resume(); return; }
     const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = kind === 1 ? 1760 : 330; g.gain.value = 0.15;
+    o.frequency.value = kind === 1 ? 1760 : 330; g.gain.value = 0.3;
     o.connect(g); g.connect(audio.destination);
     o.start(); o.stop(audio.currentTime + (kind === 1 ? 0.09 : 0.3));
   } catch {}
