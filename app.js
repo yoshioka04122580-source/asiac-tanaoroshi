@@ -1,15 +1,16 @@
-// asiac 棚卸しの画面（設計図 v4 の 9章）。
+// asiac 棚卸しの画面（設計図 v4 の 9章）。見た目は Codex のデザイン案（2026-11-28）。
 // - 通行証はメモリにだけ置く（画面を閉じたらログインし直し）。
 // - 記録は送る前に端末にためる（本人・棚卸し・場所・区画ごと）。届いたと確かめたら消す。
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-28b";
+const VERSION = "2026-11-28c";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
   token: null, email: "", name: "", role: "", session: null, myZones: [], recount: [],
   places: {}, labelKinds: [], names: new Map(), stock: new Map(), zone: null, lastCode: null,
+  sub: "",   // 数える画面の中の表示：scan / manual / records
 };
 
 // ---- 小さな道具 ----
@@ -26,6 +27,7 @@ function h(tag, props = {}, ...kids) {
 }
 function show(view) {
   for (const v of ["vLogin", "vHome", "vZone", "vLabels", "vManager"]) $(v).hidden = v !== view;
+  $("topbar").hidden = view === "vZone";  // 数える画面では、場所と送信の状態を一番上に
   window.scrollTo(0, 0);
 }
 function banner(msg, ng) {
@@ -134,6 +136,8 @@ async function loadHome() {
   banner("");
   const j = await must("me");
   S.places = j.places; S.labelKinds = j.label_kinds; S.session = j.session; S.myZones = j.my_zones; S.recount = j.recount || [];
+  const d = new Date();
+  $("heroDate").textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   const info = $("sessionInfo");
   if (!S.session) info.textContent = "いまは棚卸しがありません（PC で始めると、ここに出ます）。";
   else {
@@ -145,12 +149,25 @@ async function loadHome() {
       S.namesFor = S.session.id;
     }
   }
-  const ul = $("myZones"); ul.textContent = "";
-  if (!S.myZones.length) ul.append(h("li", { class: "small" }, "担当の場所はまだありません（店長が割り当てます）。"));
-  for (const z of S.myZones) {
+  const box = $("myZones"); box.textContent = "";
+  $("zoneCount").textContent = S.myZones.length ? `${S.myZones.length}区画` : "";
+  if (!S.myZones.length) box.append(h("p", { class: "small" }, "担当の場所はまだありません（店長が割り当てます）。"));
+  // 数え中の区画を大きく、ほかは小さく
+  const order = { "数え中": 0, "未着手": 1, "完了": 2 };
+  for (const z of [...S.myZones].sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3))) {
     const n = queue(z).length;
-    ul.append(h("li", {}, h("span", {}, zoneName(z), " ", h("span", { class: "tag" }, z.status), n ? h("span", { class: "tag" }, `未送信 ${n}`) : null),
-      h("button", { class: "main", on: { click: () => openZone(z) } }, "開く")));
+    const detail = h("p", { class: "detail" + (n ? " wait" : "") },
+      n ? `未送信 ${n} 件・開くと送ります` : z.status === "完了" ? "✓ 完了" : z.status === "数え中" ? "✓ すべて送信済み" : "これから数えます");
+    const label = z.status === "数え中" ? "続きから数える →" : z.status === "未着手" ? "数え始める" : "記録を見る";
+    if (z.status === "数え中") {
+      box.append(h("div", { class: "zone-card featured" },
+        h("div", { class: "row-between" }, h("h3", {}, zoneName(z)), h("span", { class: "state" }, z.status)),
+        detail, h("button", { class: "primary", on: { click: () => openZone(z) } }, label)));
+    } else {
+      box.append(h("div", { class: "zone-card compact" },
+        h("div", {}, h("h3", {}, zoneName(z)), detail),
+        h("button", { class: z.status === "未着手" ? "soft" : "", on: { click: () => openZone(z) } }, label)));
+    }
   }
   $("toManager").hidden = S.role !== "manager";
   show("vHome");
@@ -188,11 +205,11 @@ async function pump() {
           const c = await call("check_op", { op_id: it.body.op_id });
           if (c.ok && c.found) { j = { ok: true, op_id: it.body.op_id, again: true }; }
         } catch {}
-        if (!j) { banner("電波が弱いので、記録を端末にためています。つながったら自動で送ります。"); setTimeout(pump, 5000); break; }
+        if (!j) { setTimeout(pump, 5000); break; }
       }
       const rest = queue(z).filter(x => x.body.op_id !== it.body.op_id);
       if (j.ok && (j.op_id === it.body.op_id || j.again)) {
-        saveQueue(z, rest); banner("");
+        saveQueue(z, rest);
       } else if (!j.ok) {
         // 断られた記録は、ためずに知らせる（同じものを送り直しても断られるため）
         failed.push({ it, msg: j.message }); saveQueue(z, rest);
@@ -205,16 +222,20 @@ async function pump() {
   } finally {
     sending = false;
     renderQueue();
-    if (S.zone === z) refreshRecords();
+    if (S.zone === z && S.sub === "records") refreshRecords();
   }
 }
 function renderQueue() {
   if (!S.zone) return;
   const n = queue(S.zone).length;
   const qi = $("queueInfo");
-  qi.textContent = n ? `未送信 ${n} 件（スマホにためています。つながると自動で送ります）` : "✓ すべて送信済み";
+  qi.textContent = n ? `未送信 ${n} 件　スマホに保存済み・つながると自動で送ります` : "✓ 未送信 0件　すべて送信済み";
   qi.classList.toggle("wait", n > 0);
-  $("zoneDone").disabled = n > 0 || S.zone.status !== "数え中";
+  const counting = S.zone.status === "数え中" && S.session.status === "進行中";
+  $("zoneDone").disabled = n > 0 || !counting;
+  const fn = $("finishNote");
+  fn.textContent = S.zone.status === "完了" ? "✓ この区画は完了しています" : n ? `あと ${n} 件、つながると自動で送ります（送り終わると完了にできます）` : "✓ すべて送信済み。数え忘れがなければ完了にできます";
+  fn.classList.toggle("ok", !n);
   const f = $("failInfo");
   f.hidden = !failed.length;
   const what = it => it.op === "label_mark" ? "ラベルの交換" : it.op === "void" ? "取り消し" : `${it.body.code || "不明品"} ×${it.body.qty || ""}`;
@@ -223,34 +244,47 @@ function renderQueue() {
 
 // ---- 区画を数える ----
 async function openZone(z) {
-  S.zone = Object.assign({}, z); failed = [];
+  S.zone = Object.assign({}, z); failed = []; last = null; streak.code = ""; streak.n = 0; showN = 30;
   $("zoneTitle").textContent = zoneName(z);
   show("vZone");
   renderZone();
   renderQueue();
-  refreshRecords();
   pump();
+}
+function canCount() {
+  const z = S.zone, st = S.session.status;
+  return (st === "進行中" && z.status === "数え中") || st === "数え直し";
+}
+// 数える画面の中の表示を切り替える
+function setSub(sub) {
+  if (sub === "scan" && !canCount()) sub = S.zone.status === "未着手" ? "" : "records";
+  S.sub = sub;
+  $("subScan").hidden = sub !== "scan";
+  $("subManual").hidden = sub !== "manual";
+  $("subRecords").hidden = sub !== "records";
+  if (sub === "records") { stopCamera(); refreshRecords(); }
+  if (sub === "scan") { renderResult(); seenCode = ""; }
+  window.scrollTo(0, 0);
 }
 function renderZone() {
   const z = S.zone, st = S.session.status;
   $("zoneStatus").textContent = st === "数え直し" ? "数え直し" : z.status;
   $("zoneStart").hidden = !(st === "進行中" && z.status === "未着手");
-  const counting = (st === "進行中" && z.status === "数え中") || st === "数え直し";
-  $("counting").hidden = !counting;
-  $("zoneDone").hidden = st !== "進行中";
+  $("zoneDone").hidden = st !== "進行中" || z.status === "完了";
   $("recountBox").hidden = st !== "数え直し";
   if (st === "数え直し") {
     const ul = $("recountList"); ul.textContent = "";
     for (const code of S.recount) {
       ul.append(h("li", {}, h("span", {}, h("span", { class: "c" }, code), " ", itemName(code)),
-        h("button", { on: { click: () => {
+        h("button", { class: "small-btn", on: { click: () => {
           if (!confirm(`${code} をこの区画で数え終えましたか？（0個のときも押します）`)) return;
           enqueue("recount_done", { code });
-          setResult("ok", code, "この区画で数え終えた、と記録しました");
+          banner(`${code} をこの区画で数え終えた、と記録しました。`);
         } } }, "この区画で数え終えた")));
     }
   }
-  if (!counting) stopCamera();
+  if (!canCount()) stopCamera();
+  setSub(canCount() ? "scan" : (z.status === "未着手" ? "" : "records"));
 }
 $("zoneStart").onclick = async () => {
   try {
@@ -260,16 +294,22 @@ $("zoneStart").onclick = async () => {
 };
 $("zoneDone").onclick = async () => {
   if (queue(S.zone).length) return banner("未送信の記録があるので、まだ完了にできません。", true);
-  if (!confirm(`${zoneName(S.zone)} を完了にしますか？\n完了にすると、この区画にはもう記録できません。`)) return;
+  if (!confirm(`${zoneName(S.zone)} を完了にしますか？\n数え忘れがないか確かめてください。完了にすると、この区画にはもう記録できません。`)) return;
   try {
     await must("zone_done", { session_id: S.session.id, place: S.zone.place, area: S.zone.area });
-    S.zone.status = "完了"; renderZone(); renderQueue(); stopCamera();
+    S.zone.status = "完了"; stopCamera(); renderZone(); renderQueue();
     banner("完了にしました。");
   } catch (e) { banner(e.message, true); }
 };
-$("backHome").onclick = () => { stopCamera(); S.zone = null; loadHome().catch(e => banner(e.message, true)); };
+function goHome() { stopCamera(); S.zone = null; S.sub = ""; loadHome().catch(e => banner(e.message, true)); }
+$("backHome").onclick = goHome;
+$("zoneBack").onclick = goHome;
+$("navScan").onclick = () => setSub("scan");
+$("navRecords").onclick = () => setSub("records");
+$("toScan").onclick = () => setSub("scan");
 
-// 記録の一覧。窓口は新しい順に最大300件を返す。画面には最初30件、「もっと見る」で増やす
+// ---- 記録・完了 ----
+// 窓口は新しい順に最大300件を返す。画面には最初30件、「もっと見る」で増やす
 let showN = 30;
 $("moreRecords").onclick = () => { showN += 50; refreshRecords(); };
 function hhmm(at) { return String(at || "").slice(11, 16); }
@@ -279,79 +319,111 @@ async function refreshRecords() {
   try { j = await must("my_records", { session_id: S.session.id, place: S.zone.place, area: S.zone.area }); }
   catch (e) { return; }
   const ul = $("records"); ul.textContent = "";
-  const pendingText = it => it.op === "recount_done" ? `${it.body.code} 数え終えた` : it.op === "label_mark" ? "ラベルの交換が必要" :
-    it.op === "void" ? "取り消し" : `${it.body.code || "不明品"} ×${it.body.qty || ""}${it.body.label_kind ? "（ラベル要対応）" : ""}`;
+  const counting = canCount();
   for (const it of queue(S.zone)) {
-    ul.append(h("li", {},
-      it.body.code ? h("span", { class: "nm pending" }, itemName(it.body.code) || "写しにない品番") : null,
-      h("div", { class: "line2" }, h("span", { class: "t pending" }, "未送信"), h("span", { class: "c pending" }, pendingText(it)))));
+    const b = it.body;
+    const text = it.op === "recount_done" ? `${b.code}　この区画で数え終えた` : it.op === "label_mark" ? "ラベルの交換が必要" :
+      it.op === "void" ? "取り消し" : `${b.code || "不明品"} ×${b.qty || ""}`;
+    ul.append(h("li", { class: "record pending" },
+      b.code && it.op === "scan" ? h("h3", {}, itemName(b.code) || "写しにない品番") : null,
+      h("div", { class: "record-meta" }, h("b", { class: "mono" }, text)),
+      h("span", { class: "record-tag" }, "未送信・スマホに保存済み")));
   }
-  const list = j.records.slice(0, showN);
-  for (const r of list) {
-    const tags = `${r.label ? "（ラベル要対応）" : ""}${r.round > 1 ? `（数え直し${r.round - 1}）` : ""}`;
-    const canVoid = !(S.session.status === "数え直し" && r.round !== S.session.round) && !voidSoon(r.op_id);
-    ul.append(h("li", {},
-      h("span", { class: "nm" + (r.voided ? " voided" : "") }, itemName(r.code) || "写しにない品番"),
-      h("div", { class: "line2" },
-        h("span", { class: "t" }, hhmm(r.at)),
-        h("span", { class: "c" + (r.voided ? " voided" : "") }, `${r.code} ×${r.qty}`, h("span", { class: "swap-tag" }, tags)),
-        r.voided ? h("span", { class: "small acts" }, "取り消し済み") :
-          h("span", { class: "acts" },
-            (r.label || markedSoon(r.op_id) || voidSoon(r.op_id)) ? null :
-              h("button", { class: "small-btn warn", on: { click: () => { if (markLabel(r.op_id, r.code, r.qty)) refreshRecords(); } } }, "ラベル"),
-            canVoid ? h("button", { class: "small-btn", on: { click: () => voidRecord(r.op_id, r.code, r.qty) } }, "取り消す") : null))));
+  for (const r of j.records.slice(0, showN)) {
+    const canVoid = counting && !(S.session.status === "数え直し" && r.round !== S.session.round) && !voidSoon(r.op_id);
+    const canLabel = counting && !r.label && !markedSoon(r.op_id) && !voidSoon(r.op_id);
+    const tags = [r.label ? "ラベル要対応" : "", r.round > 1 ? `数え直し${r.round - 1}` : ""].filter(Boolean).join("・");
+    ul.append(h("li", { class: "record" + (r.voided ? " voided" : "") },
+      h("h3", {}, itemName(r.code) || "写しにない品番"),
+      h("div", { class: "record-meta" }, h("b", { class: "mono" }, `${r.code} ×${r.qty}`), h("time", {}, hhmm(r.at))),
+      r.voided ? h("span", { class: "void-tag" }, "取り消し済み") :
+        h("div", { class: "record-acts" },
+          h("span", { class: "record-tag" }, tags),
+          h("div", { class: "buttons" },
+            canLabel ? h("button", { class: "warn", on: { click: () => { if (markLabel(r.op_id, r.code, r.qty)) refreshRecords(); } } }, "ラベル") : null,
+            canVoid ? h("button", { on: { click: () => { if (voidRecord(r.op_id, r.code, r.qty)) refreshRecords(); } } }, "取り消す") : null))));
   }
   if (!ul.children.length) ul.append(h("li", { class: "small" }, "まだ記録がありません"));
   $("moreRecords").hidden = j.records.length <= showN;
-  $("recordsNote").textContent = j.records.length >= 300 ? "新しい300件まで" : (j.records.length > showN ? `新しい${showN}件` : "");
+  $("recordsNote").textContent = j.records.length >= 300 ? "新しい順・新しい300件まで表示" : "新しい順";
   const uu = $("unknowns"); uu.textContent = "";
   $("unknownHead").hidden = !j.unknown.length;
-  for (const u of j.unknown) uu.append(h("li", {}, h("span", {}, `${hhmm(u.at)}　不明品 ×${u.qty}　${u.memo}（${u.kind}）`)));
+  for (const u of j.unknown) uu.append(h("li", { class: "record" }, h("h3", {}, `不明品 ×${u.qty}`), h("p", { class: "small" }, `${hhmm(u.at)}　${u.memo}（${u.kind}）`)));
 }
-// 「ラベルの交換が必要」を付ける。読んだ記録と同じ列に並べて送るので、あとから押しても、電波が悪くても届く
+
+// ---- ラベルの交換・取り消し ----
+// 読んだ記録と同じ列に並べて送るので、あとから押しても、電波が悪くても順番どおり届く
 function markedSoon(opId) { return !!S.zone && queue(S.zone).some(x => x.op === "label_mark" && x.body.target_op_id === opId); }
 function voidSoon(opId) { return !!S.zone && queue(S.zone).some(x => x.op === "void" && x.body.target_op_id === opId); }
-// 読んだ直後の結果の欄のボタンを、終わった印に置き換える
-function resultDone(opId, cls, text) {
-  const b = [...$("result").querySelectorAll("[data-op]")].filter(x => x.dataset.op === opId);
-  if (!b.length) return;
-  if (cls === "undone") b.forEach(x => x.closest(".resacts")?.replaceWith(h("span", { class: cls }, text)));
-  else b.filter(x => x.classList.contains("swap")).forEach(x => x.replaceWith(h("span", { class: cls }, text)));
-}
-// max は記録の数。2以上なら、替える枚数を聞く（最初は全部）
-function markLabel(opId, code, max, preset) {  // preset：枚数が決まっていれば聞かない
+// max は記録の数。2以上なら、替える枚数を聞く（最初は全部）。preset：枚数が決まっていれば聞かない
+function markLabel(opId, code, max, preset) {
   if (markedSoon(opId) || voidSoon(opId)) return false;
   let n = preset || max;
   if (max > 1 && !preset) {
-    const a = prompt(`${code} の ${max} 個のうち、ラベルを替えるのは何枚ですか？`, String(max));
+    const a = prompt(`${itemName(code) || code}\n${max} 個のうち、ラベルを替えるのは何枚ですか？`, String(max));
     if (a === null) return false;
     n = Number(String(a).normalize("NFKC").trim());
     if (!Number.isInteger(n) || n < 1 || n > max) { alert(`1〜${max} で入れてください。`); return false; }
   }
   enqueue("label_mark", { target_op_id: opId, qty: n });
-  const done = `ラベル要対応にしました${max > 1 ? `（${n}枚）` : ""}`;
-  resultDone(opId, "swap-done", done);
-  banner(`${code} を${done}。`);
+  if (last && last.opId === opId) { last.label = max > 1 ? `ラベル交換 ${n}枚` : "ラベル交換待ち"; renderResActs(); }
+  banner(`${code} をラベル要対応にしました${max > 1 ? `（${n}枚）` : ""}。`);
   setTimeout(() => banner(""), 2500);
   return true;
 }
-// 取り消し。読んだ記録と同じ列に並べて送る（読んだ記録が先に届いてから取り消しが届く）
 function voidRecord(opId, code, qty) {
   if (voidSoon(opId)) return false;
-  if (!confirm(`${itemName(code) || code}\n${code} ×${qty} の記録を取り消しますか？`)) return false;
+  if (!confirm(`この記録を取り消しますか？\n${itemName(code) || code}\n${code} ×${qty}`)) return false;
   enqueue("void", { target_op_id: opId, reason: "数え間違い" });
   if (streak.op === opId) { streak.n -= qty; streak.op = ""; }
-  resultDone(opId, "undone", `取り消しました（${code} ×${qty}）`);
+  if (last && last.opId === opId) { last.undone = true; renderResult(); }
   return true;
 }
 
+// ---- 読んだ結果 ----
 // 同じ品番を続けて読んだ数（画面に「続けて n 個目」と出すだけ。記録には使わない）
 const streak = { code: "", n: 0, op: "" };
+// 直前の記録（結果の欄のボタンが対象にするもの）
+let last = null;  // { opId, code, qty, kind, streakN, label, undone }
+function renderResult() {
+  const el = $("result");
+  if (!last) {
+    el.className = "result empty"; el.textContent = "";
+    el.append(h("h3", {}, "まだ読んでいません"), h("p", { class: "note" }, "バーコードを枠に入れるだけ。1回読むと、1個ずつ記録します。"));
+  } else {
+    const nm = itemName(last.code);
+    el.className = "result " + (nm ? "ok" : "warn"); el.textContent = "";
+    el.append(h("h3", {}, nm || "写しにない品番です（記録はします。あとで店長が確かめます）"),
+      h("p", { class: "code mono" }, `${last.code} ×${last.qty}`));
+    const st = stockText(last.code);
+    if (st) el.append(h("p", { class: "stock" }, st));
+    el.append(last.undone
+      ? h("div", { class: "streak done" }, h("span", {}, "この記録は取り消しました"))
+      : h("div", { class: "streak" }, h("span", {}, "同じ品番を続けて"), h("b", {}, `${last.streakN}個目`)));
+  }
+  renderResActs();
+}
+function renderResActs() {
+  const ok = !!last && !last.undone;
+  $("resLabel").disabled = !ok || !!last.label;
+  $("resLabel").textContent = last?.label ? `✓ ${last.label}` : "◇ ラベルを替える";
+  $("resUndo").disabled = !ok;
+  $("resUndo").textContent = last?.undone ? "取り消しました" : "↶ 取り消す";
+}
+// 読めなかった・断ったときの表示（数には入れていない）
+function setNote(kind, title, text) {
+  const el = $("result");
+  el.className = "result " + kind; el.textContent = "";
+  el.append(h("h3", {}, title), h("p", { class: "note" }, text || ""));
+  last = null; renderResActs();
+}
+$("resLabel").onclick = () => { if (last) markLabel(last.opId, last.code, last.qty); };
+$("resUndo").onclick = () => { if (last) voidRecord(last.opId, last.code, last.qty); };
 
 // 品番が決まったら記録する（qty 省略で1個）
 function record(code, qty, method, labelKind, labelQty) {
   if (S.session.status === "数え直し" && !S.recount.includes(code)) {
-    setResult("ng", code, "この品番は数え直しの対象ではありません。"); beep(2); flash(false); return false;
+    setNote("ng", "この品番は数え直しの対象ではありません", code); beep(2); flash(false); return false;
   }
   const body = { code, qty, method };
   // 2個以上でラベルの交換が必要なら、枚数を聞いてから別に付ける
@@ -361,31 +433,28 @@ function record(code, qty, method, labelKind, labelQty) {
   const opId = item.body.op_id;
   if (streak.code === code) streak.n += qty; else { streak.code = code; streak.n = qty; }
   streak.op = opId;
-  const nm = itemName(code);
-  setResult(nm ? "ok" : "warn", `${code} ×${qty}`, nm || "写しにない品番です（記録はします。あとで店長が確かめます）", stockText(code));
+  last = { opId, code, qty, streakN: streak.n, label: labelKind && !askSwap ? "ラベル交換待ち" : "", undone: false };
+  renderResult();
   const res = $("result");
-  if (streak.n > qty) res.append(h("span", { class: "streak" }, `同じ品番を続けて ${streak.n} 個目`));
-  const acts = h("div", { class: "resacts" });
-  if (labelKind && !askSwap) acts.append(h("span", { class: "swap-done", "data-op": opId }, "ラベル要対応にしました"));
-  else acts.append(h("button", { class: "warn swap", "data-op": opId, on: { click: () => markLabel(opId, code, qty) } }, "ラベルを替える"));
-  acts.append(h("button", { "data-op": opId, on: { click: () => voidRecord(opId, code, qty) } }, "取り消す"));
-  res.append(acts);
   res.classList.remove("pop"); void res.offsetWidth; res.classList.add("pop");
+  const nm = itemName(code);
   flash(true);
-  okBadge(nm ? "ok" : "warn", `✓ ${qty}個`, streak.n > qty ? `続けて ${streak.n} 個目` : "");
+  signal(nm ? "ok" : "warn", "✓ 読めた", `＋${qty}個 保存しました`);
   if (askSwap) markLabel(opId, code, qty, labelQty);
   beep(nm ? 1 : 2);
   navigator.vibrate?.(60);
   return true;
 }
-let badgeTimer = 0;
-function okBadge(kind, main, sub) {
-  const b = $("okBadge");
+// 読めた合図（音が鳴らない iPhone でも分かるように、カメラの中に大きく出す）
+let signalTimer = 0;
+function signal(kind, main, sub) {
   if (!running) return;
-  b.className = "okbadge" + (kind === "warn" ? " warn" : "");
-  b.textContent = ""; b.append(main); if (sub) b.append(h("small", {}, sub));
-  b.hidden = false;
-  clearTimeout(badgeTimer); badgeTimer = setTimeout(() => { b.hidden = true; }, 900);
+  const b = $("okBadge");
+  b.className = "signal" + (kind === "warn" ? " warn" : "");
+  b.textContent = ""; b.append(h("strong", {}, main)); if (sub) b.append(h("span", {}, sub));
+  b.hidden = false; $("cam").classList.add("success");
+  clearTimeout(signalTimer);
+  signalTimer = setTimeout(() => { b.hidden = true; $("cam").classList.remove("success"); }, 1000);
 }
 
 // ---- カメラ ----
@@ -398,7 +467,7 @@ async function makeDetector() {
   const hasNative = "BarcodeDetector" in window &&
     (await window.BarcodeDetector.getSupportedFormats?.().catch(() => []) || []).includes("ean_13");
   if (hasNative) return new window.BarcodeDetector({ formats: ["ean_13"] });
-  setResult("note", "読み取りの部品を準備中…（初回だけ数秒）");
+  setNote("note", "読み取りの部品を準備中…", "初回だけ数秒かかります");
   const mod = await import("./vendor/ponyfill.js");
   const wasmUrl = new URL("./vendor/zxing_reader.wasm", import.meta.url).href;
   await mod.prepareZXingModule({
@@ -410,6 +479,7 @@ async function makeDetector() {
   return det;
 }
 async function startCamera() {
+  if (running) return;
   $("camStart").disabled = true;
   try {
     detector = detector || await makeDetector();
@@ -418,48 +488,53 @@ async function startCamera() {
     });
   } catch (e) {
     $("camStart").disabled = false;
-    return setResult("ng", "カメラが使えません", e && e.name === "NotAllowedError" ? "ブラウザの設定で、このページのカメラを許可してください。" : (e.message || String(e)));
+    return setNote("ng", "カメラが使えません", e && e.name === "NotAllowedError" ? "ブラウザの設定で、このページのカメラを許可してください。" : (e.message || String(e)));
   }
   track = stream.getVideoTracks()[0];
   $("cam").classList.remove("off");
   $("video").srcObject = stream;
   await $("video").play().catch(() => {});
-  $("idle").hidden = true; $("guide").hidden = false; $("hint").hidden = false;
-  $("camStart").disabled = false; $("camStart").textContent = "カメラを止める";
+  $("idle").hidden = true; $("guide").hidden = false; $("camLive").hidden = false; $("camTools").hidden = false;
+  $("hint").hidden = false; $("slowHint").hidden = true;
+  $("camStart").disabled = false; $("camStart").textContent = "Ⅱ カメラを止める"; $("camStart").classList.remove("primary");
   setupTools();
   try { await navigator.wakeLock?.request("screen"); } catch {}
   beep(0);
   running = true; waitStart = performance.now(); seenCode = "";
-  setResult("note", "ラベルをかざしてください");
+  renderResult();
   loop();
 }
 function stopCamera() {
   running = false;
   stream?.getTracks().forEach(t => t.stop());
   stream = null; track = null;
-  $("idle").hidden = false; $("guide").hidden = true; $("hint").hidden = true; $("tools").hidden = true; $("slowHint").hidden = true;
-  $("okBadge").hidden = true; $("cam").classList.add("off");
-  $("camStart").disabled = false; $("camStart").textContent = "カメラを始める";
+  $("idle").hidden = false; $("guide").hidden = true; $("camLive").hidden = true; $("camTools").hidden = true;
+  $("okBadge").hidden = true; $("cam").classList.remove("success"); $("cam").classList.add("off");
+  $("camStart").disabled = false; $("camStart").textContent = "▷ カメラを始める"; $("camStart").classList.add("primary");
 }
 function setupTools() {
   const caps = track.getCapabilities?.() || {};
-  $("zoomBox").hidden = !caps.zoom; $("torch").hidden = !caps.torch;
-  $("tools").hidden = !caps.zoom && !caps.torch;
+  $("zoomBtn").hidden = !caps.zoom; $("torch").hidden = !caps.torch;
   if (caps.zoom) {
-    const z = $("zoom");
-    z.min = caps.zoom.min; z.max = caps.zoom.max; z.step = caps.zoom.step || 0.1;
-    z.value = track.getSettings().zoom || caps.zoom.min;
-    z.oninput = () => track.applyConstraints({ advanced: [{ zoom: +z.value }] }).catch(() => {});
+    // 押すたびに 1× → 2× → 3×（その機種で使える範囲だけ）
+    const min = caps.zoom.min || 1, max = caps.zoom.max || 1;
+    const steps = [min, 2, 3].filter((v, i) => i === 0 || (v > min && v <= max));
+    let i = 0;
+    const set = () => { track.applyConstraints({ advanced: [{ zoom: steps[i] }] }).catch(() => {}); $("zoomBtn").textContent = `ズーム ${Math.round(steps[i] * 10) / 10}×`; };
+    set();
+    $("zoomBtn").onclick = () => { i = (i + 1) % steps.length; set(); };
   }
   if (caps.torch) {
     let on = false;
-    $("torch").onclick = () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); $("torch").textContent = on ? "ライトを消す" : "ライト"; };
+    $("torch").textContent = "☀ ライト"; $("torch").classList.remove("on");
+    $("torch").onclick = () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); $("torch").textContent = on ? "☀ ライト 入" : "☀ ライト"; $("torch").classList.toggle("on", on); };
   }
 }
 async function loop() {
   if (!running) return;
   const v = $("video");
-  if (!busy && !pausedForQty && $("manualPanel").hidden && v.readyState >= 2) {  // 手で入れている間は読まない
+  // 数える表示のときだけ読む（手で入れている間・数を入れている間は読まない）
+  if (!busy && !pausedForQty && S.sub === "scan" && v.readyState >= 2) {
     busy = true;
     try {
       // 画面の枠（横80%・縦40%）に当たる所を、元の映像から切り出して読む
@@ -473,7 +548,7 @@ async function loop() {
       const found = await detector.detect(canvas);
       const now = performance.now();
       if (found.length) onRead(found[0].rawValue, now);
-      else if (now - waitStart > 5000) $("slowHint").hidden = false;
+      else if (now - waitStart > 5000) { $("slowHint").hidden = false; $("hint").hidden = true; }
     } catch {}
     busy = false;
   }
@@ -484,39 +559,33 @@ function onRead(raw, now) {
   const again = raw === seenCode && now - seenAt < 500;
   seenCode = raw; seenAt = now;
   if (again) return;
-  waitStart = now; $("slowHint").hidden = true;
+  waitStart = now; $("slowHint").hidden = true; $("hint").hidden = false;
   const c = toCode(raw);
-  if (!c.ok) { setResult("ng", raw, c.why); beep(2); flash(false); return; }
+  if (!c.ok) { setNote("ng", "記録していません", `${c.why}（${raw}）`); beep(2); flash(false); return; }
   S.lastCode = c.code;
   if ($("mode").value === "qty") {
+    // 数を入れるまでは保存しない
     pausedForQty = true; pendingCode = c.code;
-    const nm = itemName(c.code);
-    setResult(nm ? "ok" : "warn", c.code, nm || "写しにない品番です（記録はします）", stockText(c.code));
-    $("qty").value = 1; $("qtyBox").hidden = false; $("qty").focus(); $("qty").select();
-    flash(true); okBadge("warn", "数を入れてください", "");
+    setNote(itemName(c.code) ? "ok" : "warn", itemName(c.code) || "写しにない品番です（記録はします）", `${c.code}　${stockText(c.code)}`);
+    $("qty").value = 1; $("qtyBox").hidden = false; $("resActs").hidden = true;
+    flash(true); signal("warn", "数を入れてください", "まだ保存していません");
     beep(1);
   } else {
     record(c.code, 1, "camera");
   }
 }
+function closeQty() { $("qtyBox").hidden = true; $("resActs").hidden = false; pausedForQty = false; pendingCode = null; seenCode = ""; }
 $("qtyOk").onclick = () => {
-  const n = Number($("qty").value);
+  const n = Number($("qty").value || 1);
   if (!Number.isInteger(n) || n < 1 || n > 999) return alert("数は 1〜999 で入れてください。");
-  record(pendingCode, n, "camera");
-  $("qtyBox").hidden = true; pausedForQty = false; pendingCode = null; seenCode = "";
+  const code = pendingCode;
+  closeQty();
+  record(code, n, "camera");
 };
-$("qtyCancel").onclick = () => { $("qtyBox").hidden = true; pausedForQty = false; pendingCode = null; setResult("note", "やめました。次をかざしてください"); };
+$("qtyCancel").onclick = () => { closeQty(); setNote("note", "やめました", "次のラベルをかざしてください"); };
 $("camStart").onclick = () => running ? stopCamera() : startCamera();
 $("cam").onclick = () => { if (!running && !$("camStart").disabled) startCamera(); };
 
-function setResult(kind, main, note, stock) {
-  const el = $("result");
-  el.className = "result" + (kind === "ok" ? " ok" : kind === "ng" ? " ng" : kind === "warn" ? " warn" : "");
-  el.textContent = "";
-  if (kind === "note") return el.append(h("span", { class: "note" }, main));
-  el.append(h("span", { class: "code" }, main), h("span", { class: kind === "ok" ? "name" : "note" }, note || ""));
-  if (stock) el.append(h("span", { class: "stock" }, stock));
-}
 function flash(ok) { const g = $("guide"), c = ok ? "hit" : "miss"; g.classList.add(c); setTimeout(() => g.classList.remove(c), 400); }
 let audio = null;
 function beep(kind) {
@@ -530,49 +599,83 @@ function beep(kind) {
   } catch {}
 }
 
-// ---- 品名で探す ----
-function search(text, listEl, pick) {
-  listEl.textContent = "";
-  text = text.trim();
-  if (text.length < 1) return;
-  const norm = s => s.normalize("NFKC").toLowerCase();
-  const t = norm(text);
-  const hits = [];
-  for (const [code, name] of S.names) { if (norm(name).includes(t) || code.includes(text.toUpperCase())) { hits.push([code, name]); if (hits.length >= 20) break; } }
-  if (!hits.length) listEl.append(h("li", { class: "small" }, "見つかりません"));
-  for (const [code, name] of hits) listEl.append(h("li", {}, h("span", {}, h("span", { class: "c" }, code), " ", name), h("button", { class: "small-btn", on: { click: () => pick(code) } }, "これ")));
-}
+// ---- − ＋ のボタン ----
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-step]");
+  if (!b) return;
+  const inp = $(b.dataset.for);
+  const min = Number(inp.min) || 1, max = Number(inp.max) || 999;
+  inp.value = Math.min(max, Math.max(min, (Number(inp.value) || min) + Number(b.dataset.step)));
+  inp.dispatchEvent(new Event("input", { bubbles: true }));
+});
 
 // ---- 手で入れる ----
-$("manualBtn").onclick = () => { $("manualPanel").hidden = false; $("manualCode").focus(); };
-$("manualClose").onclick = () => { $("manualPanel").hidden = true; };
-$("manualCode").oninput = () => { const c = toCode($("manualCode").value); $("manualName").textContent = c.ok ? [itemName(c.code) || "写しにない品番です", stockText(c.code)].filter(Boolean).join("　") : ""; };
-$("searchName").oninput = () => search($("searchName").value, $("searchList"), code => { $("manualCode").value = code; $("manualCode").oninput(); $("searchList").textContent = ""; });
+function setTab(search) {
+  $("tabCode").classList.toggle("selected", !search); $("tabCode").setAttribute("aria-selected", String(!search));
+  $("tabSearch").classList.toggle("selected", search); $("tabSearch").setAttribute("aria-selected", String(search));
+  $("codePanel").hidden = search; $("searchPanel").hidden = !search;
+  if (search) { $("searchName").focus(); runSearch(); } else $("manualCode").focus();
+}
+$("tabCode").onclick = () => setTab(false);
+$("tabSearch").onclick = () => setTab(true);
+let pickedBySearch = false;
+function showChosen() {
+  const c = toCode($("manualCode").value);
+  const box = $("manualChosen");
+  box.classList.toggle("none", !c.ok);
+  $("manualName").textContent = !$("manualCode").value.trim() ? "品番を入れてください" : c.ok ? (itemName(c.code) || "写しにない品番です（記録はします）") : c.why;
+  $("manualStock").textContent = c.ok ? stockText(c.code) : "";
+}
+$("manualCode").oninput = () => { pickedBySearch = false; showChosen(); };
+function runSearch() {
+  const list = $("searchList"); list.textContent = "";
+  const text = $("searchName").value.trim();
+  if (!text) return;
+  const norm = s => s.normalize("NFKC").toLowerCase();
+  const t = norm(text);
+  let n = 0;
+  for (const [code, name] of S.names) {
+    if (!(norm(name).includes(t) || code.includes(text.toUpperCase()))) continue;
+    list.append(h("button", { type: "button", on: { click: () => {
+      $("manualCode").value = code.slice(1); showChosen(); pickedBySearch = true; setTab(false);
+    } } }, name, h("small", {}, `${code}　${stockText(code)}`)));
+    if (++n >= 20) break;
+  }
+  if (!n) list.append(h("p", { class: "small" }, "見つかりません。別の言葉で探してください。"));
+}
+$("searchName").oninput = runSearch;
 // ラベルの交換にチェックすると枚数の欄が出る。枚数は、自分で変えるまでは「数」と同じにしておく
 let swapQtyTouched = false;
-function syncSwapBox() {
+function syncManual() {
+  const n = Number($("manualQty").value) || 1;
   $("manualSwapBox").hidden = !$("manualSwap").checked;
-  if (!swapQtyTouched) $("manualSwapQty").value = $("manualQty").value || 1;
+  $("manualSwapQty").max = n;
+  if (!swapQtyTouched || Number($("manualSwapQty").value) > n) $("manualSwapQty").value = n;
+  $("manualOk").textContent = `${n}個を登録する`;
 }
-$("manualSwap").onchange = syncSwapBox;
-$("manualQty").oninput = syncSwapBox;
+$("manualSwap").onchange = syncManual;
+$("manualQty").oninput = syncManual;
 $("manualSwapQty").oninput = () => { swapQtyTouched = true; };
-$("manualOk").onclick = () => {
+function resetManual() {
+  $("manualCode").value = ""; $("manualQty").value = 1; $("searchName").value = ""; $("searchList").textContent = "";
+  $("manualSwap").checked = false; swapQtyTouched = false; pickedBySearch = false; showChosen(); syncManual();
+}
+$("manualBtn").onclick = () => { resetManual(); setSub("manual"); setTab(false); };
+$("manualClose").onclick = () => setSub("scan");
+$("subManual").onsubmit = e => {
+  e.preventDefault();
   const c = toCode($("manualCode").value);
   if (!c.ok) return alert("品番が正しくありません：" + c.why);
-  const n = Number($("manualQty").value.trim() || 1);  // 空なら1個
+  const n = Number(String($("manualQty").value).trim() || 1);  // 空なら1個
   if (!Number.isInteger(n) || n < 1 || n > 999) return alert("数は 1〜999 で入れてください。");
   const swap = $("manualSwap").checked;
   let k = 0;
   if (swap) {
-    k = Number($("manualSwapQty").value.trim() || n);
-    if (!Number.isInteger(k) || k < 1 || k > n) return alert(`替えるラベルの枚数は 1〜${n} で入れてください。`);
+    k = Number(String($("manualSwapQty").value).trim() || n);
+    if (!Number.isInteger(k) || k < 1 || k > n) return alert(`交換する枚数は 1〜${n} で入れてください。`);
   }
-  const method = $("searchName").value.trim() ? "search" : "manual";
-  if (record(c.code, n, method, swap ? LABEL_SWAP : "", k)) {
-    $("manualCode").value = ""; $("manualQty").value = 1; $("searchName").value = ""; $("manualName").textContent = ""; $("searchList").textContent = "";
-    $("manualSwap").checked = false; swapQtyTouched = false; syncSwapBox();
-  }
+  setSub("scan");  // 結果と「取り消す」を見せるため、数える表示に戻る
+  record(c.code, n, pickedBySearch ? "search" : "manual", swap ? LABEL_SWAP : "", k);
 };
 
 // ---- ラベル要対応の一覧 ----
@@ -608,12 +711,12 @@ async function loadLabels() {
             loadLabels();
           } catch (e) { banner(e.message, true); }
         };
-        div.append(h("div", { class: "row" }, inp, h("button", { class: "main", on: { click: () => {
+        div.append(h("div", { class: "row" }, inp, h("button", { class: "primary", on: { click: () => {
           const c = toCode(inp.value);
           if (!c.ok) return alert("品番が正しくありません：" + c.why);
           if (confirm(`${c.code}（${itemName(c.code) || "写しにない品番"}）×${it.qty} として数えますか？`)) resolve("code", c.code);
         } } }, "この品番だった")),
-        h("div", { class: "btns" },
+        h("div", { class: "two" },
           h("button", { on: { click: () => confirm("売り物ではない（数に入れない）にしますか？") && resolve("not_for_sale") } }, "売り物ではない"),
           h("button", { on: { click: () => confirm("分からない（数に入れない）にしますか？") && resolve("unknown") } }, "分からない")));
       }
@@ -648,7 +751,7 @@ async function loadManager() {
   for (const pl of p.session.places) ps.append(h("option", { value: pl }, placeName(pl)));
   for (const id of ["asStaff", "rvStaff"]) {
     const s = $(id); s.textContent = "";
-    for (const x of st.staff) s.append(h("option", { value: x.email }, `${x.name || x.email}（${x.email}）`));
+    for (const x of st.staff) s.append(h("option", { value: x.email }, x.name || x.email));
   }
   show("vManager");
 }
@@ -665,7 +768,7 @@ $("rvOk").onclick = async () => {
 };
 
 // ---- はじめ ----
-$("logout").onclick = () => logout();
+$("logout").onclick = () => { if (confirm("ログアウトしますか？")) logout(); };
 $("reload").onclick = () => loadHome().catch(e => banner(e.message, true));
 $("ver").textContent = "版 " + VERSION;
 window.addEventListener("online", () => pump());

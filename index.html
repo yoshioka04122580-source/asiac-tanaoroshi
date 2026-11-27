@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; img-src 'self' data: https://*.googleusercontent.com; media-src 'self' blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
@@ -11,12 +12,12 @@
 </head>
 <body>
 <main>
-  <header class="top">
+  <header class="top" id="topbar">
     <div>
-      <h1>asiac 棚卸し</h1>
-      <p class="sub" id="who"></p>
+      <div class="brand">asiac<span>棚卸し</span></div>
+      <p class="wholine" id="who"></p>
     </div>
-    <button id="logout" class="small-btn" hidden>ログアウト</button>
+    <button id="logout" class="text-btn" hidden>ログアウト</button>
   </header>
 
   <p class="banner" id="banner" hidden></p>
@@ -25,112 +26,158 @@
   <section id="vLogin" class="panel" hidden>
     <p>お店の Google アカウントでログインしてください。</p>
     <div id="gsiButton"></div>
-    <button id="devLogin" class="main" hidden>開発用ログイン（手元の試験だけ）</button>
+    <button id="devLogin" class="primary" hidden>開発用ログイン（手元の試験だけ）</button>
     <p class="small" id="loginMsg"></p>
   </section>
 
   <!-- ホーム -->
   <section id="vHome" hidden>
-    <div class="panel">
-      <strong>今の棚卸し</strong>
+    <div class="hero">
+      <i class="hero-leaf"></i>
+      <small id="heroDate"></small>
+      <h2>今日の棚卸し。<br>いつものお店を、ひと巡り。</h2>
       <p id="sessionInfo"></p>
     </div>
-    <div class="panel">
-      <strong>あなたの担当</strong>
-      <ul class="list" id="myZones"></ul>
+    <h3 class="section-title">あなたの担当<span id="zoneCount"></span></h3>
+    <div class="zone-cards" id="myZones"></div>
+    <div class="two">
+      <button class="soft" id="toLabels">◇ ラベル要対応</button>
+      <button class="soft" id="toManager" hidden>店長の画面</button>
     </div>
-    <div class="btns">
-      <button id="toLabels">ラベル要対応</button>
-      <button id="toManager" hidden>店長の画面</button>
-    </div>
-    <button id="reload">最新にする</button>
+    <button class="text-btn" id="reload">↻ 最新にする</button>
+    <p class="footnote">記録は、つながったときに自動で送信されます。</p>
   </section>
 
   <!-- 数える -->
   <section id="vZone" hidden>
-    <div class="panel">
-      <div class="row-between">
-        <strong id="zoneTitle"></strong>
-        <span class="tag" id="zoneStatus"></span>
+    <header class="zone-head">
+      <div class="zone-top">
+        <button class="back" id="zoneBack" aria-label="ホームに戻る">‹</button>
+        <h2 id="zoneTitle"></h2>
+        <span class="state" id="zoneStatus"></span>
       </div>
-      <p class="qbadge" id="queueInfo"></p>
-      <p class="ng-text" id="failInfo" hidden></p>
-      <button class="main" id="zoneStart" hidden>この区画を数え始める</button>
-      <div id="recountBox" hidden>
-        <p class="small">数え直しの品番です。この区画にある分を読み直し、終わったら「この区画で数え終えた」を押してください（0個のときも押します）。</p>
-        <ul class="list" id="recountList"></ul>
-      </div>
+      <p class="sync" id="queueInfo"></p>
+    </header>
+    <p class="ng-text" id="failInfo" hidden></p>
+    <button class="primary big" id="zoneStart" hidden>この区画を数え始める</button>
+    <div id="recountBox" class="panel" hidden>
+      <p class="small">数え直しの品番です。この区画にある分を読み直し、終わったら「この区画で数え終えた」を押してください（0個のときも押します）。</p>
+      <ul class="list" id="recountList"></ul>
     </div>
 
-    <div id="counting" hidden>
-      <div class="cam off" id="cam">
+    <!-- 数える（カメラ） -->
+    <div id="subScan" class="sub" hidden>
+      <div class="camera off" id="cam">
         <video id="video" playsinline muted autoplay></video>
         <div class="guide" id="guide" hidden></div>
-        <div class="okbadge" id="okBadge" hidden></div>
-        <div class="hint" id="hint" hidden>白い枠の中にバーコードを入れてください</div>
-        <div class="idle" id="idle">カメラは止まっています（ここを押しても始まります）</div>
+        <span class="cam-live" id="camLive" hidden>● 読み取り中</span>
+        <div class="signal" id="okBadge" hidden></div>
+        <div class="cam-tools" id="camTools" hidden>
+          <button id="torch" hidden>☀ ライト</button>
+          <span class="cam-hint" id="hint">枠にバーコードを<br>入れてください</span>
+          <span class="cam-hint slow" id="slowHint" hidden>読めないときは<br>少し離す・斜めに</span>
+          <button id="zoomBtn" hidden>ズーム 1×</button>
+        </div>
+        <div class="idle" id="idle">
+          <div><div class="idle-barcode"></div><strong>カメラは止まっています</strong><p>下の「カメラを始める」で読み取れます</p></div>
+        </div>
       </div>
-      <div class="btns">
-        <button class="main" id="camStart">カメラを始める</button>
+      <div class="mode-row">
         <select id="mode" aria-label="数え方">
           <option value="one">1個ずつ数える</option>
           <option value="qty">読んでから数を入れる</option>
         </select>
-      </div>
-      <div class="tools" id="tools" hidden>
-        <label class="row" id="zoomBox" hidden>ズーム <input type="range" id="zoom"></label>
-        <button id="torch" hidden>ライト</button>
+        <button class="primary" id="camStart">▷ カメラを始める</button>
       </div>
 
-      <div class="panel">
-        <div class="result" id="result"><span class="note">まだ読んでいません</span></div>
-        <div id="qtyBox" class="qty" hidden>
-          <label class="row">数 <input type="number" id="qty" min="1" max="999" value="1" inputmode="numeric"></label>
-          <button class="main" id="qtyOk">登録する</button>
-          <button id="qtyCancel">やめる</button>
+      <article class="result empty" id="result">
+        <h3>まだ読んでいません</h3>
+        <p class="note">バーコードを枠に入れるだけ。<br>1回読むと、1個ずつ記録します。</p>
+      </article>
+
+      <div class="qtybox" id="qtyBox" hidden>
+        <div class="stepper-row">
+          <label for="qty">数</label>
+          <div class="stepper"><button type="button" data-step="-1" data-for="qty" aria-label="1個減らす">−</button><input type="number" id="qty" min="1" max="999" value="1" inputmode="numeric"><button type="button" data-step="1" data-for="qty" aria-label="1個増やす">＋</button><span class="unit">個</span></div>
         </div>
-        <p class="hint-slow" id="slowHint" hidden>読めないときは、少し離す・斜めにして光の反射をよける・ライトを点けてみてください。それでもだめなら「手で入れる・品名で探す」へ。</p>
-        <button id="manualBtn">手で入れる・品名で探す</button>
+        <div class="two"><button id="qtyCancel">やめる</button><button class="primary" id="qtyOk">登録する</button></div>
       </div>
 
-      <!-- 手で入れる -->
-      <div class="panel" id="manualPanel" hidden>
-        <strong>手で入れる</strong>
-        <p class="small">読み取りは止めています。閉じると、また読みます。</p>
-        <label class="row">品番 <input type="text" id="manualCode" placeholder="260408012（A は打たなくてよい）" autocomplete="off" inputmode="numeric" enterkeyhint="done"></label>
-        <label class="row">品名で探す <input type="text" id="searchName" placeholder="名前の一部" autocomplete="off"></label>
-        <ul class="list" id="searchList"></ul>
-        <label class="row">数 <input type="number" id="manualQty" min="1" max="999" value="1" inputmode="numeric"></label>
-        <label class="row check"><input type="checkbox" id="manualSwap"> ラベルの交換が必要</label>
-        <label class="row" id="manualSwapBox" hidden>替えるラベルの枚数 <input type="number" id="manualSwapQty" min="1" max="999" value="1" inputmode="numeric"></label>
-        <p class="small" id="manualName"></p>
-        <div class="btns">
-          <button class="main" id="manualOk">登録する</button>
-          <button id="manualClose">閉じる</button>
-        </div>
+      <div class="two actions" id="resActs">
+        <button class="warn" id="resLabel" disabled>◇ ラベルを替える</button>
+        <button id="resUndo" disabled>↶ 取り消す</button>
       </div>
-
-      <div class="panel">
-        <div class="row-between">
-          <strong>この区画の記録</strong>
-          <span class="small" id="recordsNote"></span>
-        </div>
-        <ul class="log" id="records"></ul>
-        <button id="moreRecords" hidden>もっと見る</button>
-        <strong id="unknownHead" hidden>不明品</strong>
-        <ul class="log" id="unknowns"></ul>
-      </div>
-
-      <button class="main" id="zoneDone">この区画を完了にする</button>
+      <button class="soft manual-link" id="manualBtn">手で入れる・品名で探す</button>
+      <nav class="bottom-nav" aria-label="作業メニュー">
+        <button class="active" id="navScan"><span class="nav-icon">▣</span>数える</button>
+        <button id="navRecords"><span class="nav-icon">≡</span>記録・完了</button>
+      </nav>
     </div>
-    <button id="backHome">ホームに戻る</button>
+
+    <!-- 手で入れる -->
+    <form id="subManual" class="sub" autocomplete="off" hidden>
+      <h2 class="screen-heading">手で入れる</h2>
+      <p class="pause-note">Ⅱ 入力中は、カメラの読み取りを止めています</p>
+      <div class="tabs" role="tablist" aria-label="商品の探し方">
+        <button type="button" role="tab" id="tabCode" class="selected" aria-selected="true">品番を入れる</button>
+        <button type="button" role="tab" id="tabSearch" aria-selected="false">品名で探す</button>
+      </div>
+      <div id="codePanel">
+        <label class="field-label" for="manualCode">品番 <small>数字9桁・A は入れなくてよい</small></label>
+        <div class="code-field"><span>A</span><input id="manualCode" type="text" inputmode="numeric" maxlength="13" placeholder="260408012" enterkeyhint="done"></div>
+      </div>
+      <div id="searchPanel" hidden>
+        <label class="field-label" for="searchName">品名の一部</label>
+        <input id="searchName" type="search" placeholder="例：クリーム" enterkeyhint="search">
+        <div class="search-results" id="searchList"></div>
+      </div>
+      <article class="chosen" id="manualChosen">
+        <h3 id="manualName">品番を入れてください</h3>
+        <p class="stock" id="manualStock"></p>
+      </article>
+      <div class="stepper-row">
+        <label for="manualQty">数</label>
+        <div class="stepper"><button type="button" data-step="-1" data-for="manualQty" aria-label="1個減らす">−</button><input id="manualQty" type="number" min="1" max="999" value="1" inputmode="numeric"><button type="button" data-step="1" data-for="manualQty" aria-label="1個増やす">＋</button><span class="unit">個</span></div>
+      </div>
+      <div class="label-box">
+        <label class="check-label"><input id="manualSwap" type="checkbox">ラベルの交換が必要</label>
+        <div class="stepper-row" id="manualSwapBox" hidden>
+          <label for="manualSwapQty">交換する枚数</label>
+          <div class="stepper"><button type="button" data-step="-1" data-for="manualSwapQty" aria-label="1枚減らす">−</button><input id="manualSwapQty" type="number" min="1" max="999" value="1" inputmode="numeric"><button type="button" data-step="1" data-for="manualSwapQty" aria-label="1枚増やす">＋</button><span class="unit">枚</span></div>
+        </div>
+      </div>
+      <div class="form-footer">
+        <button type="submit" class="primary" id="manualOk">1個を登録する</button>
+        <button type="button" class="text-btn" id="manualClose">やめて数える画面に戻る</button>
+      </div>
+    </form>
+
+    <!-- 記録・完了 -->
+    <div id="subRecords" class="sub" hidden>
+      <div class="record-heading">
+        <h2>この区画の記録</h2>
+        <p id="recordsNote">新しい順</p>
+      </div>
+      <ul class="records" id="records"></ul>
+      <button class="soft" id="moreRecords" hidden>もっと見る</button>
+      <strong id="unknownHead" hidden>不明品</strong>
+      <ul class="records" id="unknowns"></ul>
+      <footer class="records-footer">
+        <p class="waiting" id="finishNote"></p>
+        <button class="primary finish" id="zoneDone">この区画を完了にする</button>
+        <div class="two">
+          <button class="text-btn" id="toScan">‹ 数える画面へ</button>
+          <button class="text-btn" id="backHome">ホームに戻る</button>
+        </div>
+      </footer>
+    </div>
   </section>
 
   <!-- ラベル要対応 -->
   <section id="vLabels" hidden>
     <div class="panel">
-      <strong>ラベル要対応</strong>
-      <p class="small">場所・区画ごとの一覧です。ラベルを貼り直したら「貼り直し済み」を押してください。不明品は店長が片付けます。</p>
+      <h2>ラベル要対応</h2>
+      <p class="small">場所・区画ごとの一覧です。ラベルを貼り直したら「貼り直し済み」を押してください。</p>
       <div id="labelGroups"></div>
     </div>
     <button id="labelsBack">ホームに戻る</button>
@@ -139,23 +186,23 @@
   <!-- 店長 -->
   <section id="vManager" hidden>
     <div class="panel">
-      <strong>進み具合</strong>
+      <h2>進み具合</h2>
       <p id="progInfo" class="small"></p>
       <ul class="list" id="progZones"></ul>
     </div>
     <div class="panel">
-      <strong>担当を決める</strong>
+      <h2>担当を決める</h2>
       <label class="row">場所 <select id="asPlace"></select></label>
       <label class="row">区画（なくてもよい） <input type="text" id="asArea" maxlength="12" placeholder="例：棚1"></label>
       <label class="row">担当 <select id="asStaff"></select></label>
-      <button class="main" id="asOk">割り当てる</button>
+      <button class="primary" id="asOk">割り当てる</button>
     </div>
-    <div class="panel">
-      <strong>ログインを無効にする</strong>
-      <p class="small">スマホをなくしたときなど。その人はログインし直すまで記録できなくなります。</p>
+    <details class="panel">
+      <summary>スマホをなくしたとき（ログインを無効にする）</summary>
+      <p class="small">その人はログインし直すまで記録できなくなります。</p>
       <label class="row">だれ <select id="rvStaff"></select></label>
       <button id="rvOk" class="warn">無効にする</button>
-    </div>
+    </details>
     <button id="managerBack">ホームに戻る</button>
   </section>
 
