@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-28c";
+const VERSION = "2026-11-28d";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -262,7 +262,10 @@ function setSub(sub) {
   $("subScan").hidden = sub !== "scan";
   $("subManual").hidden = sub !== "manual";
   $("subRecords").hidden = sub !== "records";
-  if (sub === "records") { stopCamera(); refreshRecords(); }
+  if (sub === "records") {
+    stopCamera(); refreshRecords();
+    $("toScanTop").hidden = $("toScan").hidden = !canCount();  // 完了した区画には数える画面がない
+  }
   if (sub === "scan") { renderResult(); seenCode = ""; }
   window.scrollTo(0, 0);
 }
@@ -307,6 +310,7 @@ $("zoneBack").onclick = goHome;
 $("navScan").onclick = () => setSub("scan");
 $("navRecords").onclick = () => setSub("records");
 $("toScan").onclick = () => setSub("scan");
+$("toScanTop").onclick = () => setSub("scan");
 
 // ---- 記録・完了 ----
 // 窓口は新しい順に最大300件を返す。画面には最初30件、「もっと見る」で増やす

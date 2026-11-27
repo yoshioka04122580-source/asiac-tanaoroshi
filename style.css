@@ -174,6 +174,7 @@ input[type=text], input[type=search] { width: 100%; }
 .form-footer .primary { min-height: 52px; font-size: 17px; }
 
 /* 記録・完了 */
+.back-scan { min-height: 50px; font-size: 16px; color: var(--green); border-color: #b9cbb0; }
 .record-heading p { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .records { list-style: none; margin: 0; padding: 10px 14px; display: grid; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
 .records:empty { display: none; }
