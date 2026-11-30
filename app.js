@@ -4,12 +4,12 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-28d";
+const VERSION = "2026-11-30a";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
   token: null, email: "", name: "", role: "", session: null, myZones: [], recount: [],
-  places: {}, labelKinds: [], names: new Map(), stock: new Map(), zone: null, lastCode: null,
+  places: {}, labelKinds: [], names: new Map(), stock: new Map(), price: new Map(), zone: null, lastCode: null,
   sub: "",   // 数える画面の中の表示：scan / manual / records
 };
 
@@ -39,6 +39,7 @@ function placeName(p) { return S.places[p] || p; }
 function zoneName(z) { return placeName(z.place) + (z.area ? " / " + z.area : ""); }
 function itemName(code) { return S.names.get(code) || ""; }
 // 棚卸しを始めたときの STORES の数（全部の場所の合計）
+function priceText(code) { const p = S.price.get(code); return p === undefined ? "" : `¥${p.toLocaleString("ja-JP")}`; }
 function stockText(code) { const q = S.stock.get(code); return q === undefined ? "" : `STORES（開始時・全部の場所）：${q} 個`; }
 
 // asiac のラベル（200＋日付6桁＋連番3桁＋チェック数字）か品番（A＋9桁）を品番にそろえる
@@ -146,6 +147,7 @@ async function loadHome() {
       const sn = await must("snapshot", { session_id: S.session.id });
       S.names = new Map(sn.items.map(x => [x[0], x[1]]));
       S.stock = new Map(sn.items.filter(x => typeof x[2] === "number").map(x => [x[0], x[2]]));
+      S.price = new Map(sn.items.filter(x => typeof x[3] === "number").map(x => [x[0], x[3]]));
       S.namesFor = S.session.id;
     }
   }
@@ -628,7 +630,7 @@ function showChosen() {
   const box = $("manualChosen");
   box.classList.toggle("none", !c.ok);
   $("manualName").textContent = !$("manualCode").value.trim() ? "品番を入れてください" : c.ok ? (itemName(c.code) || "写しにない品番です（記録はします）") : c.why;
-  $("manualStock").textContent = c.ok ? stockText(c.code) : "";
+  $("manualStock").textContent = c.ok ? [priceText(c.code), stockText(c.code)].filter(Boolean).join("　") : "";
 }
 $("manualCode").oninput = () => { pickedBySearch = false; showChosen(); };
 function runSearch() {
@@ -642,7 +644,7 @@ function runSearch() {
     if (!(norm(name).includes(t) || code.includes(text.toUpperCase()))) continue;
     list.append(h("button", { type: "button", on: { click: () => {
       $("manualCode").value = code.slice(1); showChosen(); pickedBySearch = true; setTab(false);
-    } } }, name, h("small", {}, `${code}　${stockText(code)}`)));
+    } } }, h("span", { class: "sr-name" }, name, priceText(code) ? h("b", { class: "price" }, priceText(code)) : ""), h("small", {}, `${code}　${stockText(code)}`)));
     if (++n >= 20) break;
   }
   if (!n) list.append(h("p", { class: "small" }, "見つかりません。別の言葉で探してください。"));

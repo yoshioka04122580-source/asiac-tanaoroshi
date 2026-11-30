@@ -160,6 +160,8 @@ input[type=text], input[type=search] { width: 100%; }
 .code-field:focus-within { outline: 3px solid #ac770c; outline-offset: 2px; }
 .search-results { display: grid; gap: 6px; margin-top: 8px; }
 .search-results button { text-align: left; font-size: 14px; font-weight: 600; }
+.search-results .sr-name { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.search-results .price { flex: none; font-size: 15px; color: var(--green); font-weight: 800; }
 .search-results button small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
 .chosen { padding: 10px 12px; background: #edf2e7; border-left: 3px solid #69865a; border-radius: 4px 9px 9px 4px; }
 .chosen h3 { font-size: 16px; line-height: 1.4; }
