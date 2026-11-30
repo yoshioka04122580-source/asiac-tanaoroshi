@@ -118,6 +118,8 @@ input[type=text], input[type=search] { width: 100%; }
 .result h3 { font-size: 18px; line-height: 1.4; }
 .result .code { font-size: 15px; font-weight: 700; }
 .result .stock { font-size: 13px; color: #4c5f50; }
+.counted { font-size: 13px; font-weight: 700; color: #7a4b00; margin-top: 2px; }
+.search-results button small.counted { color: #7a4b00; font-weight: 700; }
 .result .note { font-size: 13px; color: var(--muted); line-height: 1.7; }
 .result.empty { border-style: dashed; border-left-width: 1px; background: #fdfefb; align-content: center; }
 .result.ok { border-left-color: #4f8a5b; }

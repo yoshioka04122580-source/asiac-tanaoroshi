@@ -4,12 +4,12 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-30a";
+const VERSION = "2026-11-30b";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
   token: null, email: "", name: "", role: "", session: null, myZones: [], recount: [],
-  places: {}, labelKinds: [], names: new Map(), stock: new Map(), price: new Map(), zone: null, lastCode: null,
+  places: {}, labelKinds: [], names: new Map(), stock: new Map(), price: new Map(), counts: new Map(), zone: null, lastCode: null,
   sub: "",   // 数える画面の中の表示：scan / manual / records
 };
 
@@ -40,6 +40,43 @@ function zoneName(z) { return placeName(z.place) + (z.area ? " / " + z.area : ""
 function itemName(code) { return S.names.get(code) || ""; }
 // 棚卸しを始めたときの STORES の数（全部の場所の合計）
 function priceText(code) { const p = S.price.get(code); return p === undefined ? "" : `¥${p.toLocaleString("ja-JP")}`; }
+// ---- これまでにどの場所でいくつ数えたか（全員の分。送った記録は窓口から、まだ送っていない自分の記録はスマホから） ----
+let countsTimer = 0;
+async function loadCounts() {
+  clearTimeout(countsTimer);
+  if (!S.session) return;
+  try {
+    const j = await must("counts", { session_id: S.session.id });
+    S.counts = new Map(Object.entries(j.items || {}));
+    refreshCountViews();
+  } catch {}
+}
+function scheduleCounts(ms) { clearTimeout(countsTimer); countsTimer = setTimeout(loadCounts, ms); }
+function countsOf(code) {
+  const m = new Map();
+  for (const [p, a, n] of S.counts.get(code) || []) m.set(p + "|" + a, (m.get(p + "|" + a) || 0) + n);
+  if (S.zone) for (const it of queue(S.zone)) {
+    if (it.op !== "scan" || it.body.code !== code) continue;
+    const k = S.zone.place + "|" + S.zone.area;
+    m.set(k, (m.get(k) || 0) + it.body.qty);
+  }
+  return m;
+}
+// short：検索の結果用（合計だけ）
+function countedText(code, short) {
+  const m = countsOf(code);
+  const here = S.zone ? S.zone.place + "|" + S.zone.area : "";
+  const keys = [...m.keys()].filter(k => m.get(k) > 0).sort((a, b) => (b === here) - (a === here));
+  if (!keys.length) return short ? "" : "これまでの確認：まだありません";
+  const total = keys.reduce((t, k) => t + m.get(k), 0);
+  if (short) return `確認済み 合計${total}個`;
+  const parts = keys.map(k => { const [p, a] = k.split("|"); return `${k === here ? "この区画" : placeName(p) + (a ? "/" + a : "")} ${m.get(k)}個`; });
+  return `これまでの確認：合計 ${total}個（${parts.join("・")}）`;
+}
+function refreshCountViews() {
+  if (S.sub === "scan" && last) renderResult();
+  if (S.sub === "manual") { showChosen(); if ($("searchName").value.trim()) runSearch(); }
+}
 function stockText(code) { const q = S.stock.get(code); return q === undefined ? "" : `STORES（開始時・全部の場所）：${q} 個`; }
 
 // asiac のラベル（200＋日付6桁＋連番3桁＋チェック数字）か品番（A＋9桁）を品番にそろえる
@@ -192,6 +229,7 @@ async function pump() {
   if (sending || !S.zone) return;
   sending = true;
   const z = S.zone;
+  let sentOther = false;  // 取り消しなど、窓口の数が変わるのに返事に数が付かないもの
   try {
     while (S.zone === z) {
       const q = queue(z);
@@ -211,6 +249,8 @@ async function pump() {
       }
       const rest = queue(z).filter(x => x.body.op_id !== it.body.op_id);
       if (j.ok && (j.op_id === it.body.op_id || j.again)) {
+        if (it.op === "scan" && Array.isArray(j.counts)) S.counts.set(it.body.code, j.counts);
+        else sentOther = true;
         saveQueue(z, rest);
       } else if (!j.ok) {
         // 断られた記録は、ためずに知らせる（同じものを送り直しても断られるため）
@@ -224,6 +264,8 @@ async function pump() {
   } finally {
     sending = false;
     renderQueue();
+    refreshCountViews();
+    scheduleCounts(sentOther ? 1500 : 20000);  // ほかの人の分も、ときどき取り直す
     if (S.zone === z && S.sub === "records") refreshRecords();
   }
 }
@@ -252,6 +294,7 @@ async function openZone(z) {
   renderZone();
   renderQueue();
   pump();
+  loadCounts();
 }
 function canCount() {
   const z = S.zone, st = S.session.status;
@@ -306,7 +349,7 @@ $("zoneDone").onclick = async () => {
     banner("完了にしました。");
   } catch (e) { banner(e.message, true); }
 };
-function goHome() { stopCamera(); S.zone = null; S.sub = ""; loadHome().catch(e => banner(e.message, true)); }
+function goHome() { stopCamera(); clearTimeout(countsTimer); S.zone = null; S.sub = ""; loadHome().catch(e => banner(e.message, true)); }
 $("backHome").onclick = goHome;
 $("zoneBack").onclick = goHome;
 $("navScan").onclick = () => setSub("scan");
@@ -403,6 +446,7 @@ function renderResult() {
       h("p", { class: "code mono" }, `${last.code} ×${last.qty}`));
     const st = stockText(last.code);
     if (st) el.append(h("p", { class: "stock" }, st));
+    el.append(h("p", { class: "counted" }, countedText(last.code)));
     el.append(last.undone
       ? h("div", { class: "streak done" }, h("span", {}, "この記録は取り消しました"))
       : h("div", { class: "streak" }, h("span", {}, "同じ品番を続けて"), h("b", {}, `${last.streakN}個目`)));
@@ -631,6 +675,7 @@ function showChosen() {
   box.classList.toggle("none", !c.ok);
   $("manualName").textContent = !$("manualCode").value.trim() ? "品番を入れてください" : c.ok ? (itemName(c.code) || "写しにない品番です（記録はします）") : c.why;
   $("manualStock").textContent = c.ok ? [priceText(c.code), stockText(c.code)].filter(Boolean).join("　") : "";
+  $("manualCounted").textContent = c.ok ? countedText(c.code) : "";
 }
 $("manualCode").oninput = () => { pickedBySearch = false; showChosen(); };
 function runSearch() {
@@ -644,7 +689,7 @@ function runSearch() {
     if (!(norm(name).includes(t) || code.includes(text.toUpperCase()))) continue;
     list.append(h("button", { type: "button", on: { click: () => {
       $("manualCode").value = code.slice(1); showChosen(); pickedBySearch = true; setTab(false);
-    } } }, h("span", { class: "sr-name" }, name, priceText(code) ? h("b", { class: "price" }, priceText(code)) : ""), h("small", {}, `${code}　${stockText(code)}`)));
+    } } }, h("span", { class: "sr-name" }, name, priceText(code) ? h("b", { class: "price" }, priceText(code)) : ""), h("small", {}, `${code}　${stockText(code)}`), countedText(code, true) ? h("small", { class: "counted" }, countedText(code, true)) : ""));
     if (++n >= 20) break;
   }
   if (!n) list.append(h("p", { class: "small" }, "見つかりません。別の言葉で探してください。"));
