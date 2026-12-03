@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-12-03a";
+const VERSION = "2026-12-03b";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -690,15 +690,22 @@ function runSearch() {
   if (!text) return;
   const norm = s => s.normalize("NFKC").toLowerCase();
   const t = norm(text);
-  let n = 0;
+  // 値段で探す：数字だけ（¥・円・カンマは無視）なら、その値段の商品も出す
+  const digits = t.replace(/[¥￥,円\s]/g, "");
+  const yen = /^\d+$/.test(digits) ? Number(digits) : null;
+  const byPrice = [], byText = [];
   for (const [code, name] of S.names) {
-    if (!(norm(name).includes(t) || code.includes(text.toUpperCase()))) continue;
+    if (yen !== null && S.price.get(code) === yen) byPrice.push(code);
+    else if (norm(name).includes(t) || code.includes(text.toUpperCase())) byText.push(code);
+  }
+  const hits = byPrice.concat(byText), MAX = 30;
+  for (const code of hits.slice(0, MAX)) {
     list.append(h("button", { type: "button", on: { click: () => {
       $("manualCode").value = code.slice(1); showChosen(); pickedBySearch = true; setTab(false);
-    } } }, h("span", { class: "sr-name" }, name, priceText(code) ? h("b", { class: "price" }, priceText(code)) : ""), h("small", {}, `${code}　${stockText(code)}`), countedText(code, true) ? h("small", { class: "counted" }, countedText(code, true)) : ""));
-    if (++n >= 20) break;
+    } } }, h("span", { class: "sr-name" }, S.names.get(code), h("b", { class: "price" }, priceText(code) || "値段なし")), h("small", {}, `${code}　${stockText(code)}`), countedText(code, true) ? h("small", { class: "counted" }, countedText(code, true)) : ""));
   }
-  if (!n) list.append(h("p", { class: "small" }, "見つかりません。別の言葉で探してください。"));
+  if (hits.length > MAX) list.append(h("p", { class: "small" }, `ほかに ${hits.length - MAX} 件あります。言葉を足して絞ってください。`));
+  if (!hits.length) list.append(h("p", { class: "small" }, "見つかりません。別の言葉や値段で探してください。"));
 }
 $("searchName").oninput = runSearch;
 // ラベルの交換にチェックすると枚数の欄が出る。枚数は、自分で変えるまでは「数」と同じにしておく
@@ -826,7 +833,7 @@ $("rvOk").onclick = async () => {
 
 // ---- はじめ ----
 $("logout").onclick = () => { if (confirm("ログアウトしますか？")) logout(); };
-$("reload").onclick = () => loadHome().catch(e => banner(e.message, true));
+$("reload").onclick = () => { S.namesFor = null; loadHome().catch(e => banner(e.message, true)); };  // 名前・値段も取り直す
 $("ver").textContent = "版 " + VERSION;
 window.addEventListener("online", () => pump());
 if (!navigator.mediaDevices?.getUserMedia) banner("このブラウザではカメラが使えません。iPhone は Safari、Android は Chrome で開いてください。", true);

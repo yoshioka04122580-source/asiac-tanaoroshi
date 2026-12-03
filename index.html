@@ -120,15 +120,15 @@
       <p class="pause-note">Ⅱ 入力中は、カメラの読み取りを止めています</p>
       <div class="tabs" role="tablist" aria-label="商品の探し方">
         <button type="button" role="tab" id="tabCode" class="selected" aria-selected="true">品番を入れる</button>
-        <button type="button" role="tab" id="tabSearch" aria-selected="false">品名で探す</button>
+        <button type="button" role="tab" id="tabSearch" aria-selected="false">品名・値段で探す</button>
       </div>
       <div id="codePanel">
         <label class="field-label" for="manualCode">品番 <small>数字9桁・A は入れなくてよい</small></label>
         <div class="code-field"><span>A</span><input id="manualCode" type="text" inputmode="numeric" maxlength="13" placeholder="260408012" enterkeyhint="done"></div>
       </div>
       <div id="searchPanel" hidden>
-        <label class="field-label" for="searchName">品名の一部</label>
-        <input id="searchName" type="search" placeholder="例：クリーム" enterkeyhint="search">
+        <label class="field-label" for="searchName">品名の一部・品番・値段</label>
+        <input id="searchName" type="search" placeholder="例：クリーム　/　1980" enterkeyhint="search">
         <div class="search-results" id="searchList"></div>
       </div>
       <article class="chosen" id="manualChosen">
