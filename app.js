@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-11-30b";
+const VERSION = "2026-12-03a";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -121,7 +121,9 @@ async function must(op, body) {
 }
 
 // ---- ログイン ----
-let nonce = hex(16);
+// nonce は開くたびに1つだけ。Google の部品は initialize を2回目から無視することがあり、
+// 途中で nonce を替えると「照合に失敗」がずっと続くため、ログアウトのときは画面を開き直す。
+const nonce = hex(16);
 function setupLogin() {
   show("vLogin");
   $("logout").hidden = true;
@@ -149,25 +151,29 @@ async function doLogin(idToken) {
   $("loginMsg").textContent = "確かめています…";
   try {
     const j = await must("login", { id_token: idToken, nonce });
-    nonce = hex(16); // 一度限り
-    if (!CONFIG.devLogin) google.accounts.id.initialize({ client_id: CONFIG.clientId, nonce, callback: r => doLogin(r.credential) });
     S.token = j.token; S.email = j.email; S.name = j.name; S.role = j.role;
     $("who").textContent = `${j.name || j.email}（${j.role === "manager" ? "店長" : "スタッフ"}）`;
     $("logout").hidden = false;
     $("loginMsg").textContent = "";
     await loadHome();
   } catch (e) {
-    nonce = hex(16);
-    if (!CONFIG.devLogin && window.google) google.accounts.id.initialize({ client_id: CONFIG.clientId, nonce, callback: r => doLogin(r.credential) });
     $("loginMsg").textContent = e.message;
   }
 }
 function logout(msg) {
   stopCamera();
   S.token = null; S.zone = null;
+  if (!CONFIG.devLogin) {
+    // 新しい nonce でログインし直せるように開き直す（未送信の記録は端末に残っている）
+    try { sessionStorage.setItem("logoutMsg", msg || ""); } catch {}
+    location.reload();
+    return;
+  }
   setupLogin();
   if (msg) banner(msg, true);
 }
+// 戻るボタンなどで古い画面がそのまま戻ってきたときも、開き直す
+addEventListener("pageshow", e => { if (e.persisted && !CONFIG.devLogin) location.reload(); });
 
 // ---- ホーム ----
 async function loadHome() {
@@ -825,3 +831,4 @@ $("ver").textContent = "版 " + VERSION;
 window.addEventListener("online", () => pump());
 if (!navigator.mediaDevices?.getUserMedia) banner("このブラウザではカメラが使えません。iPhone は Safari、Android は Chrome で開いてください。", true);
 setupLogin();
+try { const m = sessionStorage.getItem("logoutMsg"); sessionStorage.removeItem("logoutMsg"); if (m) banner(m, true); } catch {}
