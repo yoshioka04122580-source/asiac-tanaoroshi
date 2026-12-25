@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-12-25c";
+const VERSION = "2026-12-25d";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -196,7 +196,8 @@ async function loadHome() {
   }
   // 担当は決めない：今の棚卸しの場所を全部出し、だれでも好きな場所を選んで数える
   const box = $("myZones"); box.textContent = "";
-  const places = S.session ? S.session.places : [];
+  // 7か所すべてを出す（今の棚卸しに無い場所も、数え始めると足される）
+  const places = S.session ? Object.keys(S.places) : [];
   const list = places.map(pl => S.zones.find(z => z.place === pl && !z.area) || { place: pl, area: "", status: "未着手" });
   // 区画つきの行（前の割り当てで作ったもの）もそのまま出す
   for (const z of S.zones) if (z.area && places.includes(z.place)) list.push(z);
