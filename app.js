@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-12-25b";
+const VERSION = "2026-12-25c";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -26,7 +26,7 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 function show(view) {
-  for (const v of ["vLogin", "vHome", "vZone", "vLabels", "vManager"]) $(v).hidden = v !== view;
+  for (const v of ["vLogin", "vHome", "vZone", "vLabels"]) $(v).hidden = v !== view;
   $("topbar").hidden = view === "vZone";  // 数える画面では、場所と送信の状態を一番上に
   window.scrollTo(0, 0);
 }
@@ -215,12 +215,20 @@ async function loadHome() {
         h("div", { class: "row-between" }, h("h3", {}, zoneName(z)), h("span", { class: "state" }, z.status)),
         detail, h("button", { class: "primary", on: { click: () => openZone(z) } }, label)));
     } else {
+      const btns = [h("button", { class: z.status === "未着手" ? "soft" : "", on: { click: () => openZone(z) } }, label)];
+      // 店長だけ：完了した場所を数え中に戻す（まちがえて完了にしたとき）
+      if (S.role === "manager" && z.status === "完了" && S.session.status === "進行中") {
+        btns.push(h("button", { class: "small-btn", on: { click: async () => {
+          if (!confirm(`${zoneName(z)} を「数え中」に戻しますか？`)) return;
+          try { await must("reopen_zone", { session_id: S.session.id, place: z.place, area: z.area }); loadHome(); } catch (e) { banner(e.message, true); }
+        } } }, "数え中に戻す"));
+      }
       box.append(h("div", { class: "zone-card compact" },
         h("div", {}, h("h3", {}, zoneName(z)), detail),
-        h("button", { class: z.status === "未着手" ? "soft" : "", on: { click: () => openZone(z) } }, label)));
+        btns.length > 1 ? h("div", { class: "zone-btns" }, ...btns) : btns[0]));
     }
   }
-  $("toManager").hidden = S.role !== "manager";
+  $("rvBox").hidden = S.role !== "manager";
   show("vHome");
 }
 
@@ -843,30 +851,14 @@ $("lsDone").onclick = async () => {
   } catch (e) { banner(e.message, true); loadLabels(); }
 };
 
-// ---- 店長 ----
-$("toManager").onclick = () => loadManager().catch(e => banner(e.message, true));
-$("managerBack").onclick = () => loadHome().catch(e => banner(e.message, true));
-async function loadManager() {
-  if (!S.session) { banner("進行中の棚卸しがありません。", true); return; }
-  const [p, st] = await Promise.all([must("progress", { session_id: S.session.id }), must("staff")]);
-  $("progInfo").textContent = `${p.session.id}　${p.session.status}${p.session.trial ? "（試し）" : ""}　不明品（未片付け）${p.unknown_left} 件`;
-  const ul = $("progZones"); ul.textContent = "";
-  const done = new Set(p.zones.map(z => z.place));
-  for (const pl of p.session.places) if (!done.has(pl)) ul.append(h("li", {}, h("span", {}, placeName(pl)), h("span", { class: "tag" }, "未着手")));
-  for (const z of p.zones) {
-    const li = h("li", {}, h("span", {}, zoneName(z), "　", h("span", { class: "small" }, `始めた人：${z.name}`), "　", h("span", { class: "small" }, `${z.items} 個`)), h("span", { class: "tag" }, z.status));
-    if (z.status === "完了" && p.session.status === "進行中") {
-      li.append(h("button", { class: "small-btn", on: { click: async () => {
-        if (!confirm(`${zoneName(z)} を「数え中」に戻しますか？`)) return;
-        try { await must("reopen_zone", { session_id: S.session.id, place: z.place, area: z.area }); loadManager(); } catch (e) { banner(e.message, true); }
-      } } }, "数え中に戻す"));
-    }
-    ul.append(li);
-  }
-  const rs = $("rvStaff"); rs.textContent = "";
-  for (const x of st.staff) rs.append(h("option", { value: x.email }, x.name || x.email));
-  show("vManager");
-}
+// ---- 店長だけ：スマホをなくしたとき ----
+$("rvBox").addEventListener("toggle", async () => {
+  if (!$("rvBox").open || $("rvStaff").options.length) return;
+  try {
+    const st = await must("staff");
+    for (const x of st.staff) $("rvStaff").append(h("option", { value: x.email }, x.name || x.email));
+  } catch (e) { banner(e.message, true); }
+});
 $("rvOk").onclick = async () => {
   const email = $("rvStaff").value;
   if (!confirm(`${email} のログインを無効にしますか？`)) return;

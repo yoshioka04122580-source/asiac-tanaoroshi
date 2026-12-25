@@ -40,12 +40,16 @@
     </div>
     <h3 class="section-title">数える場所を選ぶ<span id="zoneCount"></span></h3>
     <div class="zone-cards" id="myZones"></div>
-    <div class="two">
-      <button class="soft" id="toLabels">◇ ラベル要対応</button>
-      <button class="soft" id="toManager" hidden>店長の画面</button>
-    </div>
+    <button class="soft" id="toLabels">◇ ラベル要対応</button>
     <button class="text-btn" id="reload">↻ 最新にする</button>
     <p class="footnote">記録は、つながったときに自動で送信されます。</p>
+    <!-- 店長だけ（2026-12-25 店長の画面をなくしてここへ移した） -->
+    <details class="panel" id="rvBox" hidden>
+      <summary>スマホをなくしたとき（ログインを無効にする）</summary>
+      <p class="small">その人はログインし直すまで記録できなくなります。</p>
+      <label class="row">だれ <select id="rvStaff"></select></label>
+      <button id="rvOk" class="warn">無効にする</button>
+    </details>
   </section>
 
   <!-- 数える -->
@@ -193,21 +197,6 @@
     <button id="labelsBack">ホームに戻る</button>
   </section>
 
-  <!-- 店長 -->
-  <section id="vManager" hidden>
-    <div class="panel">
-      <h2>進み具合</h2>
-      <p id="progInfo" class="small"></p>
-      <ul class="list" id="progZones"></ul>
-    </div>
-    <details class="panel">
-      <summary>スマホをなくしたとき（ログインを無効にする）</summary>
-      <p class="small">その人はログインし直すまで記録できなくなります。</p>
-      <label class="row">だれ <select id="rvStaff"></select></label>
-      <button id="rvOk" class="warn">無効にする</button>
-    </details>
-    <button id="managerBack">ホームに戻る</button>
-  </section>
 
   <p class="small center" id="ver"></p>
 </main>
