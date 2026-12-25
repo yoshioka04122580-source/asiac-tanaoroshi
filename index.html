@@ -38,7 +38,7 @@
       <h2>今日の棚卸し。<br>いつものお店を、ひと巡り。</h2>
       <p id="sessionInfo"></p>
     </div>
-    <h3 class="section-title">あなたの担当<span id="zoneCount"></span></h3>
+    <h3 class="section-title">数える場所を選ぶ<span id="zoneCount"></span></h3>
     <div class="zone-cards" id="myZones"></div>
     <div class="two">
       <button class="soft" id="toLabels">◇ ラベル要対応</button>
@@ -59,7 +59,7 @@
       <p class="sync" id="queueInfo"></p>
     </header>
     <p class="ng-text" id="failInfo" hidden></p>
-    <button class="primary big" id="zoneStart" hidden>この区画を数え始める</button>
+    <button class="primary big" id="zoneStart" hidden>この場所を数え始める</button>
     <div id="recountBox" class="panel" hidden>
       <p class="small">数え直しの品番です。この区画にある分を読み直し、終わったら「この区画で数え終えた」を押してください（0個のときも押します）。</p>
       <ul class="list" id="recountList"></ul>
@@ -199,13 +199,6 @@
       <h2>進み具合</h2>
       <p id="progInfo" class="small"></p>
       <ul class="list" id="progZones"></ul>
-    </div>
-    <div class="panel">
-      <h2>担当を決める</h2>
-      <label class="row">場所 <select id="asPlace"></select></label>
-      <label class="row">区画（なくてもよい） <input type="text" id="asArea" maxlength="12" placeholder="例：棚1"></label>
-      <label class="row">担当 <select id="asStaff"></select></label>
-      <button class="primary" id="asOk">割り当てる</button>
     </div>
     <details class="panel">
       <summary>スマホをなくしたとき（ログインを無効にする）</summary>

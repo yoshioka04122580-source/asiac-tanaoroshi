@@ -4,11 +4,11 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-12-25a";
+const VERSION = "2026-12-25b";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
-  token: null, email: "", name: "", role: "", session: null, myZones: [], recount: [],
+  token: null, email: "", name: "", role: "", session: null, zones: [], recount: [],
   places: {}, labelKinds: [], names: new Map(), stock: new Map(), price: new Map(), counts: new Map(), zone: null, lastCode: null,
   sub: "",   // 数える画面の中の表示：scan / manual / records
 };
@@ -179,7 +179,7 @@ addEventListener("pageshow", e => { if (e.persisted && !CONFIG.devLogin) locatio
 async function loadHome() {
   banner("");
   const j = await must("me");
-  S.places = j.places; S.labelKinds = j.label_kinds; S.session = j.session; S.myZones = j.my_zones; S.recount = j.recount || [];
+  S.places = j.places; S.labelKinds = j.label_kinds; S.session = j.session; S.zones = j.zones || []; S.recount = j.recount || [];
   const d = new Date();
   $("heroDate").textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   const info = $("sessionInfo");
@@ -194,16 +194,22 @@ async function loadHome() {
       S.namesFor = S.session.id;
     }
   }
+  // 担当は決めない：今の棚卸しの場所を全部出し、だれでも好きな場所を選んで数える
   const box = $("myZones"); box.textContent = "";
-  $("zoneCount").textContent = S.myZones.length ? `${S.myZones.length}区画` : "";
-  if (!S.myZones.length) box.append(h("p", { class: "small" }, "担当の場所はまだありません（店長が割り当てます）。"));
-  // 数え中の区画を大きく、ほかは小さく
+  const places = S.session ? S.session.places : [];
+  const list = places.map(pl => S.zones.find(z => z.place === pl && !z.area) || { place: pl, area: "", status: "未着手" });
+  // 区画つきの行（前の割り当てで作ったもの）もそのまま出す
+  for (const z of S.zones) if (z.area && places.includes(z.place)) list.push(z);
+  const doneN = list.filter(z => z.status === "完了").length;
+  $("zoneCount").textContent = list.length ? `${doneN} / ${list.length} 完了` : "";
+  if (!list.length) box.append(h("p", { class: "small" }, "いまは数える場所がありません。"));
   const order = { "数え中": 0, "未着手": 1, "完了": 2 };
-  for (const z of [...S.myZones].sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3))) {
+  for (const z of list.sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3))) {
     const n = queue(z).length;
+    const who = z.name ? `（始めた人：${z.name}）` : "";
     const detail = h("p", { class: "detail" + (n ? " wait" : "") },
-      n ? `未送信 ${n} 件・開くと送ります` : z.status === "完了" ? "✓ 完了" : z.status === "数え中" ? "✓ すべて送信済み" : "これから数えます");
-    const label = z.status === "数え中" ? "続きから数える →" : z.status === "未着手" ? "数え始める" : "記録を見る";
+      n ? `未送信 ${n} 件・開くと送ります` : z.status === "完了" ? "✓ 完了" : z.status === "数え中" ? `数え中${who}` : "まだだれも数えていません");
+    const label = z.status === "数え中" ? "数える →" : z.status === "未着手" ? "数え始める" : "記録を見る";
     if (z.status === "数え中") {
       box.append(h("div", { class: "zone-card featured" },
         h("div", { class: "row-between" }, h("h3", {}, zoneName(z)), h("span", { class: "state" }, z.status)),
@@ -348,7 +354,7 @@ $("zoneStart").onclick = async () => {
 };
 $("zoneDone").onclick = async () => {
   if (queue(S.zone).length) return banner("未送信の記録があるので、まだ完了にできません。", true);
-  if (!confirm(`${zoneName(S.zone)} を完了にしますか？\n数え忘れがないか確かめてください。完了にすると、この区画にはもう記録できません。`)) return;
+  if (!confirm(`${zoneName(S.zone)} を完了にしますか？\n数え忘れがないか確かめてください。完了にすると、この場所にはだれも記録できなくなります（いっしょに数えている人がいれば、終わったか確かめてください）。`)) return;
   try {
     await must("zone_done", { session_id: S.session.id, place: S.zone.place, area: S.zone.area });
     S.zone.status = "完了"; stopCamera(); renderZone(); renderQueue();
@@ -846,9 +852,9 @@ async function loadManager() {
   $("progInfo").textContent = `${p.session.id}　${p.session.status}${p.session.trial ? "（試し）" : ""}　不明品（未片付け）${p.unknown_left} 件`;
   const ul = $("progZones"); ul.textContent = "";
   const done = new Set(p.zones.map(z => z.place));
-  for (const pl of p.session.places) if (!done.has(pl)) ul.append(h("li", {}, h("span", {}, placeName(pl)), h("span", { class: "tag" }, "担当なし")));
+  for (const pl of p.session.places) if (!done.has(pl)) ul.append(h("li", {}, h("span", {}, placeName(pl)), h("span", { class: "tag" }, "未着手")));
   for (const z of p.zones) {
-    const li = h("li", {}, h("span", {}, zoneName(z), "　", z.name, "　", h("span", { class: "small" }, `${z.items} 個`)), h("span", { class: "tag" }, z.status));
+    const li = h("li", {}, h("span", {}, zoneName(z), "　", h("span", { class: "small" }, `始めた人：${z.name}`), "　", h("span", { class: "small" }, `${z.items} 個`)), h("span", { class: "tag" }, z.status));
     if (z.status === "完了" && p.session.status === "進行中") {
       li.append(h("button", { class: "small-btn", on: { click: async () => {
         if (!confirm(`${zoneName(z)} を「数え中」に戻しますか？`)) return;
@@ -857,20 +863,10 @@ async function loadManager() {
     }
     ul.append(li);
   }
-  const ps = $("asPlace"); ps.textContent = "";
-  for (const pl of p.session.places) ps.append(h("option", { value: pl }, placeName(pl)));
-  for (const id of ["asStaff", "rvStaff"]) {
-    const s = $(id); s.textContent = "";
-    for (const x of st.staff) s.append(h("option", { value: x.email }, x.name || x.email));
-  }
+  const rs = $("rvStaff"); rs.textContent = "";
+  for (const x of st.staff) rs.append(h("option", { value: x.email }, x.name || x.email));
   show("vManager");
 }
-$("asOk").onclick = async () => {
-  try {
-    await must("assign", { place: $("asPlace").value, area: $("asArea").value.trim(), email: $("asStaff").value });
-    $("asArea").value = ""; banner("割り当てました。"); loadManager();
-  } catch (e) { banner(e.message, true); }
-};
 $("rvOk").onclick = async () => {
   const email = $("rvStaff").value;
   if (!confirm(`${email} のログインを無効にしますか？`)) return;
