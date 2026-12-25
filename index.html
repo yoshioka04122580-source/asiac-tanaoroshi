@@ -40,7 +40,11 @@
     </div>
     <h3 class="section-title">数える場所を選ぶ<span id="zoneCount"></span></h3>
     <div class="zone-cards" id="myZones"></div>
-    <button class="soft" id="toLabels">◇ ラベル要対応</button>
+    <button class="nav-card" id="toLabels">
+      <span class="nav-ico" aria-hidden="true">◇</span>
+      <span class="nav-txt"><b>ラベル要対応の商品一覧</b><small>はがれ・汚れ・貼り替えが必要な商品</small></span>
+      <span class="nav-arrow" aria-hidden="true">›</span>
+    </button>
     <button class="text-btn" id="reload">↻ 最新にする</button>
     <p class="footnote">記録は、つながったときに自動で送信されます。</p>
     <!-- 店長だけ（2026-12-25 店長の画面をなくしてここへ移した） -->
@@ -190,7 +194,7 @@
       <button class="warn" id="lsDone">印刷した分を「貼り直し済み」にする</button>
     </div>
     <div class="panel">
-      <h2>ラベル要対応</h2>
+      <h2>ラベル要対応の商品一覧</h2>
       <p class="small">場所・区画ごとの一覧です。ラベルを貼り直したら「貼り直し済み」を押してください。</p>
       <div id="labelGroups"></div>
     </div>
