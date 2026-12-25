@@ -212,3 +212,10 @@ details summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 details[open] { display: grid; gap: 8px; }
 
 @media (prefers-reduced-motion: reduce) { .result.pop { animation: none; } .guide { transition: none; } }
+
+/* ラベル印刷の表 */
+.ls-table { overflow-x: auto; margin: 10px 0; }
+.ls-table table { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.ls-table th, .ls-table td { border: 1px solid #ddd; padding: 4px 6px; text-align: left; }
+.ls-table td.num { text-align: right; }
+.ls-table tr.no-master td:first-child { background: #fff4d6; }

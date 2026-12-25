@@ -177,6 +177,14 @@
 
   <!-- ラベル要対応 -->
   <section id="vLabels" hidden>
+    <div class="panel" id="lsPanel" hidden>
+      <h2>ラベル印刷の表</h2>
+      <p class="small">まだ貼り直していない「要対応」を、ラベル印刷の形（1枚1行）にしました。「表をコピー」を押して、Google スプレッドシートの A1 を選んで貼り付けてください。</p>
+      <p class="small" id="lsInfo"></p>
+      <div class="two"><button class="primary" id="lsCopy">表をコピー</button><button id="lsCsv">CSVで保存</button></div>
+      <div class="ls-table" id="lsTable"></div>
+      <button class="warn" id="lsDone">印刷した分を「貼り直し済み」にする</button>
+    </div>
     <div class="panel">
       <h2>ラベル要対応</h2>
       <p class="small">場所・区画ごとの一覧です。ラベルを貼り直したら「貼り直し済み」を押してください。</p>

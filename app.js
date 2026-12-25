@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-12-03b";
+const VERSION = "2026-12-25a";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -747,6 +747,7 @@ $("toLabels").onclick = () => loadLabels().catch(e => banner(e.message, true));
 $("labelsBack").onclick = () => loadHome().catch(e => banner(e.message, true));
 async function loadLabels() {
   const j = await must("labels");
+  if (S.role === "manager") await loadLabelSheet().catch(e => banner(e.message, true));
   const box = $("labelGroups"); box.textContent = "";
   const groups = new Map();
   for (const it of j.items) {
@@ -790,6 +791,51 @@ async function loadLabels() {
   }
   show("vLabels");
 }
+
+// ---- ラベル印刷の表（店長） ----
+const LS_HEAD = ["品目名称", "品種名称", "場所", "価格", "品番", "バーコード", "税抜価格"];
+let lsItems = [];
+function lsRows() {  // 1枚＝1行
+  const out = [];
+  for (const it of lsItems) for (let i = 0; i < it.qty; i++) out.push([it.kind, it.variety, "", it.price === null ? "" : it.price, it.code, it.barcode, ""]);
+  return out;
+}
+async function loadLabelSheet() {
+  const j = await must("label_sheet");
+  lsItems = j.items;
+  const n = lsItems.reduce((a, x) => a + x.qty, 0);
+  $("lsPanel").hidden = false;
+  $("lsInfo").textContent = (lsItems.length ? `${lsItems.length} 品番・${n} 枚` : "印刷するラベルはありません。") + (j.warn && lsItems.length ? `　${j.warn}` : "")
+    + (lsItems.some(x => !x.in_master) ? "　黄色の行は台帳にない品番です（品目名称が空）。" : "");
+  for (const id of ["lsCopy", "lsCsv", "lsDone"]) $(id).disabled = !lsItems.length;
+  const box = $("lsTable"); box.textContent = "";
+  if (!lsItems.length) return;
+  const tb = h("tbody");
+  for (const it of lsItems) tb.append(h("tr", { class: it.in_master ? "" : "no-master" },
+    h("td", {}, it.kind), h("td", {}, it.variety), h("td", { class: "num" }, it.price === null ? "" : `¥${it.price.toLocaleString("ja-JP")}`),
+    h("td", {}, it.code), h("td", { class: "num" }, `${it.qty}枚`), h("td", {}, it.places.map(p => { const [pl, ar] = p.split("/"); return placeName(pl) + (ar ? "/" + ar : ""); }).join("、"))));
+  box.append(h("table", {}, h("thead", {}, h("tr", {}, ...["品目名称", "品種名称", "価格", "品番", "枚数", "場所"].map(x => h("th", {}, x)))), tb));
+}
+$("lsCopy").onclick = async () => {
+  const tsv = [LS_HEAD, ...lsRows()].map(r => r.map(v => String(v).replace(/[\t\r\n]/g, " ")).join("\t")).join("\n");
+  try { await navigator.clipboard.writeText(tsv); banner(`${lsRows().length} 枚ぶんをコピーしました。スプレッドシートの A1 に貼り付けてください。`); }
+  catch (e) { banner("コピーできませんでした。「CSVで保存」を使ってください。", true); }
+};
+$("lsCsv").onclick = () => {
+  const q = v => { const t = String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const csv = "\ufeff" + [LS_HEAD, ...lsRows()].map(r => r.map(q).join(",")).join("\r\n");
+  const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `ラベル印刷_${stamp}.csv` });
+  document.body.append(a); a.click(); a.remove();
+};
+$("lsDone").onclick = async () => {
+  const ops = lsItems.flatMap(x => x.op_ids);
+  if (!ops.length || !confirm(`${lsItems.length} 品番・${lsRows().length} 枚を「貼り直し済み」にしますか？（印刷して貼り終わってから押してください）`)) return;
+  try {
+    for (const op of ops) await must("relabeled", { issue_op_id: op });
+    banner("貼り直し済みにしました。"); loadLabels();
+  } catch (e) { banner(e.message, true); loadLabels(); }
+};
 
 // ---- 店長 ----
 $("toManager").onclick = () => loadManager().catch(e => banner(e.message, true));
