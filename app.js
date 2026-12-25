@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-12-25f";
+const VERSION = "2026-12-25g";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -183,9 +183,22 @@ async function loadHome() {
   const d = new Date();
   $("heroDate").textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   const info = $("sessionInfo");
-  if (!S.session) info.textContent = "いまは棚卸しがありません（PC で始めると、ここに出ます）。";
-  else {
-    info.textContent = `${S.session.id}　${S.session.status}${S.session.trial ? "（試し）" : ""}　場所：${S.session.places.map(placeName).join("、")}`;
+  const pill = $("heroState");
+  const footId = $("sessionIdFoot");
+  if (!S.session) {
+    $("heroProgress").textContent = "棚卸しはありません";
+    $("zoneCount").textContent = "";
+    $("heroBar").style.width = "0%";
+    pill.hidden = true;
+    info.hidden = false;
+    info.textContent = "PC で棚卸しを始めると、ここに出ます。";
+    footId.textContent = "";
+  } else {
+    $("heroProgress").textContent = "今日の棚卸し";
+    pill.hidden = false;
+    pill.textContent = `${S.session.status}${S.session.trial ? "（試し）" : ""}`;
+    info.hidden = true;
+    footId.textContent = `（${S.session.id}）`;
     if (!S.names.size || S.namesFor !== S.session.id) {
       const sn = await must("snapshot", { session_id: S.session.id });
       S.names = new Map(sn.items.map(x => [x[0], x[1]]));
@@ -194,39 +207,48 @@ async function loadHome() {
       S.namesFor = S.session.id;
     }
   }
-  // 担当は決めない：今の棚卸しの場所を全部出し、だれでも好きな場所を選んで数える
+
   const box = $("myZones"); box.textContent = "";
-  // 全部の場所（6か所）を出す（今の棚卸しに無い場所も、数え始めると足される）
   const places = S.session ? Object.keys(S.places) : [];
   const list = places.map(pl => S.zones.find(z => z.place === pl && !z.area) || { place: pl, area: "", status: "未着手" });
-  // 区画つきの行（前の割り当てで作ったもの）もそのまま出す
   for (const z of S.zones) if (z.area && places.includes(z.place)) list.push(z);
+
   const doneN = list.filter(z => z.status === "完了").length;
   $("zoneCount").textContent = list.length ? `${doneN} / ${list.length} 完了` : "";
+  $("heroBar").style.width = list.length ? `${Math.round((doneN / list.length) * 100)}%` : "0%";
   if (!list.length) box.append(h("p", { class: "small" }, "いまは数える場所がありません。"));
+
   const order = { "数え中": 0, "未着手": 1, "完了": 2 };
   for (const z of list.sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3))) {
     const n = queue(z).length;
-    const who = z.name ? `（始めた人：${z.name}）` : "";
-    const detail = h("p", { class: "detail" + (n ? " wait" : "") },
-      n ? `未送信 ${n} 件・開くと送ります` : z.status === "完了" ? "✓ 完了" : z.status === "数え中" ? `数え中${who}` : "まだだれも数えていません");
-    const label = z.status === "数え中" ? "数える →" : z.status === "未着手" ? "数え始める" : "記録を見る";
     if (z.status === "数え中") {
+      const sub = n
+        ? `未送信 ${n} 件・開くと送ります`
+        : z.name ? `始めた人：${z.name}` : "タップして続きを数える";
       box.append(h("div", { class: "zone-card featured" },
-        h("div", { class: "row-between" }, h("h3", {}, zoneName(z)), h("span", { class: "state" }, z.status)),
-        detail, h("button", { class: "primary", on: { click: () => openZone(z) } }, label)));
+        h("div", { class: "row-between" }, h("h3", {}, zoneName(z)), h("span", { class: "state" }, "● 数え中")),
+        h("p", { class: "detail" + (n ? " wait" : "") }, sub),
+        h("button", { class: "primary", on: { click: () => openZone(z) } }, "続きを数える →")));
+    } else if (z.status === "未着手") {
+      box.append(h("button", { class: "zone-card tile", on: { click: () => openZone(z) } },
+        h("h3", {}, zoneName(z)),
+        n
+          ? h("span", { class: "detail wait" }, `未送信 ${n} 件`)
+          : h("span", { class: "cta" }, "数え始める ›")));
     } else {
-      const btns = [h("button", { class: z.status === "未着手" ? "soft" : "", on: { click: () => openZone(z) } }, label)];
-      // 店長だけ：完了した場所を数え中に戻す（まちがえて完了にしたとき）
-      if (S.role === "manager" && z.status === "完了" && S.session.status === "進行中") {
-        btns.push(h("button", { class: "small-btn", on: { click: async () => {
+      const mainBtn = h("button", { class: "done-main", on: { click: () => openZone(z) } },
+        h("h3", {}, zoneName(z)),
+        n
+          ? h("span", { class: "detail wait" }, `未送信 ${n} 件`)
+          : h("span", { class: "done-badge" }, "✓ 完了・記録"));
+      const kids = [mainBtn];
+      if (S.role === "manager" && S.session.status === "進行中") {
+        kids.push(h("button", { class: "reopen-btn", on: { click: async () => {
           if (!confirm(`${zoneName(z)} を「数え中」に戻しますか？`)) return;
           try { await must("reopen_zone", { session_id: S.session.id, place: z.place, area: z.area }); loadHome(); } catch (e) { banner(e.message, true); }
         } } }, "数え中に戻す"));
       }
-      box.append(h("div", { class: "zone-card compact" },
-        h("div", {}, h("h3", {}, zoneName(z)), detail),
-        btns.length > 1 ? h("div", { class: "zone-btns" }, ...btns) : btns[0]));
+      box.append(h("div", { class: "zone-card done" }, ...kids));
     }
   }
   $("rvBox").hidden = S.role !== "manager";

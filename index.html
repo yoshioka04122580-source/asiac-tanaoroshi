@@ -30,23 +30,39 @@
     <p class="small" id="loginMsg"></p>
   </section>
 
-  <!-- ホーム -->
+  <!-- ホーム（2026-12-25 Antigravity Neon の案で作り直し） -->
   <section id="vHome" hidden>
     <div class="hero">
-      <i class="hero-leaf"></i>
-      <small id="heroDate"></small>
-      <h2>今日の棚卸し。<br>いつものお店を、ひと巡り。</h2>
-      <p id="sessionInfo"></p>
+      <i class="hero-leaf" aria-hidden="true"></i>
+      <div class="hero-top">
+        <small id="heroDate"></small>
+        <span class="hero-pill" id="heroState" hidden></span>
+      </div>
+      <div class="hero-progress">
+        <strong id="heroProgress">今日の棚卸し</strong>
+        <span id="zoneCount"></span>
+      </div>
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-bar" id="heroBar" style="width:0%"></div>
+      </div>
+      <p id="sessionInfo" hidden></p>
     </div>
-    <h3 class="section-title">数える場所を選ぶ<span id="zoneCount"></span></h3>
+
+    <div class="section-head">
+      <h3 class="section-title">数える場所</h3>
+      <button class="reload-btn" id="reload">↻ 最新にする</button>
+    </div>
+
     <div class="zone-cards" id="myZones"></div>
+
     <button class="nav-card" id="toLabels">
-      <span class="nav-ico" aria-hidden="true">◇</span>
+      <span class="nav-ico" aria-hidden="true"><i class="ico-tag"></i></span>
       <span class="nav-txt"><b>ラベル要対応の商品一覧</b><small>はがれ・汚れ・貼り替えが必要な商品</small></span>
       <span class="nav-arrow" aria-hidden="true">›</span>
     </button>
-    <button class="text-btn" id="reload">↻ 最新にする</button>
-    <p class="footnote">記録は、つながったときに自動で送信されます。</p>
+
+    <p class="footnote">記録は、つながったときに自動で送信されます。<span id="sessionIdFoot"></span></p>
+
     <!-- 店長だけ（2026-12-25 店長の画面をなくしてここへ移した） -->
     <details class="panel" id="rvBox" hidden>
       <summary>スマホをなくしたとき（ログインを無効にする）</summary>
