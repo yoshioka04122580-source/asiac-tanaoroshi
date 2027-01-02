@@ -487,3 +487,8 @@ button.nav-card:active { background: var(--green-soft); }
 .nav-txt b { font-size: 16px; font-weight: 800; color: var(--ink); }
 .nav-txt small { font-size: 12px; color: var(--muted); }
 .nav-arrow { flex: none; font-size: 24px; line-height: 1; color: var(--green); }
+
+/* ラベル要対応：数える場所の切り替え（2027-01-02） */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips .chip { min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 14px; background: #fff; }
+.chips .chip.on { background: var(--green); color: #fff; border-color: var(--green); font-weight: 700; }

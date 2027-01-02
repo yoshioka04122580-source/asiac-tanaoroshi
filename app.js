@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2027-01-02a";
+const VERSION = "2027-01-02b";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -792,17 +792,39 @@ $("subManual").onsubmit = e => {
 // ---- ラベル要対応の一覧 ----
 $("toLabels").onclick = () => loadLabels().catch(e => banner(e.message, true));
 $("labelsBack").onclick = () => loadHome().catch(e => banner(e.message, true));
+// 数える場所ごとに分けて見る（""＝全部の場所、2027-01-02）
+let labelPlace = "", labelItems = [];
 async function loadLabels() {
   const j = await must("labels");
+  labelItems = j.items;
   if (S.role === "manager") await loadLabelSheet().catch(e => banner(e.message, true));
+  renderLabels();
+  show("vLabels");
+}
+function placeRank(p) { const i = Object.keys(S.places).indexOf(p); return i < 0 ? 99 : i; }
+function renderPlaceTabs() {
+  const box = $("lbPlaces"); box.textContent = "";
+  const cnt = new Map();
+  for (const it of labelItems) cnt.set(it.place, (cnt.get(it.place) || 0) + 1);
+  for (const it of lsItems) for (const p of Object.keys(it.by_place || {})) if (!cnt.has(p)) cnt.set(p, 0);
+  if (labelPlace && !cnt.has(labelPlace)) labelPlace = "";
+  const tab = (p, text) => h("button", { class: "chip" + (labelPlace === p ? " on" : ""), on: { click: () => { labelPlace = p; renderLabels(); } } }, text);
+  box.append(tab("", `すべて（${labelItems.length}）`));
+  for (const p of [...cnt.keys()].sort((a, b) => placeRank(a) - placeRank(b))) box.append(tab(p, `${placeName(p)}（${cnt.get(p)}）`));
+}
+function renderLabels() {
+  renderPlaceTabs();
+  if (S.role === "manager") renderLabelSheet();
   const box = $("labelGroups"); box.textContent = "";
   const groups = new Map();
-  for (const it of j.items) {
+  const shown = labelItems.filter(it => !labelPlace || it.place === labelPlace)
+    .sort((a, b) => placeRank(a.place) - placeRank(b.place));
+  for (const it of shown) {
     const k = placeName(it.place) + (it.area ? " / " + it.area : "");
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(it);
   }
-  if (!groups.size) box.append(h("p", { class: "small" }, "ラベル要対応はありません。"));
+  if (!groups.size) box.append(h("p", { class: "small" }, labelPlace ? `${placeName(labelPlace)}のラベル要対応はありません。` : "ラベル要対応はありません。"));
   for (const [k, items] of groups) {
     const g = h("div", { class: "group" }, h("h3", {}, k));
     for (const it of items) {
@@ -836,29 +858,39 @@ async function loadLabels() {
     }
     box.append(g);
   }
-  show("vLabels");
 }
 
 // ---- ラベル印刷の表（店長） ----
 const LS_HEAD = ["品目名称", "品種名称", "場所", "価格", "品番", "バーコード", "税抜価格"];
 let lsItems = [];
+// 選んだ場所の分だけ（枚数と記録をその場所の分にする）
+function lsView() {
+  if (!labelPlace) return lsItems;
+  return lsItems.filter(it => it.by_place && it.by_place[labelPlace] && it.by_place[labelPlace].n > 0)
+    .map(it => Object.assign({}, it, { qty: it.by_place[labelPlace].n, op_ids: it.by_place[labelPlace].op_ids, places: it.places.filter(p => p.split("/")[0] === labelPlace) }));
+}
 function lsRows() {  // 1枚＝1行
   const out = [];
-  for (const it of lsItems) for (let i = 0; i < it.qty; i++) out.push([it.kind, it.variety, "", it.price === null ? "" : it.price, it.code, it.barcode, ""]);
+  for (const it of lsView()) for (let i = 0; i < it.qty; i++) out.push([it.kind, it.variety, "", it.price === null ? "" : it.price, it.code, it.barcode, ""]);
   return out;
 }
 async function loadLabelSheet() {
   const j = await must("label_sheet");
-  lsItems = j.items;
-  const n = lsItems.reduce((a, x) => a + x.qty, 0);
+  lsItems = j.items; lsWarn = j.warn || "";
+}
+let lsWarn = "";
+function renderLabelSheet() {
+  const view = lsView();
+  const n = view.reduce((a, x) => a + x.qty, 0);
   $("lsPanel").hidden = false;
-  $("lsInfo").textContent = (lsItems.length ? `${lsItems.length} 品番・${n} 枚` : "印刷するラベルはありません。") + (j.warn && lsItems.length ? `　${j.warn}` : "")
-    + (lsItems.some(x => !x.in_master) ? "　黄色の行は台帳にない品番です（品目名称が空）。" : "");
-  for (const id of ["lsCopy", "lsCsv", "lsDone"]) $(id).disabled = !lsItems.length;
+  const where = labelPlace ? `${placeName(labelPlace)}：` : "全部の場所：";
+  $("lsInfo").textContent = where + (view.length ? `${view.length} 品番・${n} 枚` : "印刷するラベルはありません。") + (lsWarn && view.length ? `　${lsWarn}` : "")
+    + (view.some(x => !x.in_master) ? "　黄色の行は台帳にない品番です（品目名称が空）。" : "");
+  for (const id of ["lsCopy", "lsCsv", "lsDone"]) $(id).disabled = !view.length;
   const box = $("lsTable"); box.textContent = "";
-  if (!lsItems.length) return;
+  if (!view.length) return;
   const tb = h("tbody");
-  for (const it of lsItems) tb.append(h("tr", { class: it.in_master ? "" : "no-master" },
+  for (const it of view) tb.append(h("tr", { class: it.in_master ? "" : "no-master" },
     h("td", {}, it.kind), h("td", {}, it.variety), h("td", { class: "num" }, it.price === null ? "" : `¥${it.price.toLocaleString("ja-JP")}`),
     h("td", {}, it.code), h("td", { class: "num" }, `${it.qty}枚`), h("td", {}, it.places.map(p => { const [pl, ar] = p.split("/"); return placeName(pl) + (ar ? "/" + ar : ""); }).join("、"))));
   box.append(h("table", {}, h("thead", {}, h("tr", {}, ...["品目名称", "品種名称", "価格", "品番", "枚数", "場所"].map(x => h("th", {}, x)))), tb));
@@ -872,12 +904,12 @@ $("lsCsv").onclick = () => {
   const q = v => { const t = String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const csv = "\ufeff" + [LS_HEAD, ...lsRows()].map(r => r.map(q).join(",")).join("\r\n");
   const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `ラベル印刷_${stamp}.csv` });
+  const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `ラベル印刷_${stamp}${labelPlace ? "_" + placeName(labelPlace) : ""}.csv` });
   document.body.append(a); a.click(); a.remove();
 };
 $("lsDone").onclick = async () => {
-  const ops = lsItems.flatMap(x => x.op_ids);
-  if (!ops.length || !confirm(`${lsItems.length} 品番・${lsRows().length} 枚を「貼り直し済み」にしますか？（印刷して貼り終わってから押してください）`)) return;
+  const view = lsView(), ops = view.flatMap(x => x.op_ids);
+  if (!ops.length || !confirm(`${labelPlace ? placeName(labelPlace) + "の " : ""}${view.length} 品番・${lsRows().length} 枚を「貼り直し済み」にしますか？（印刷して貼り終わってから押してください）`)) return;
   try {
     for (const op of ops) await must("relabeled", { issue_op_id: op });
     banner("貼り直し済みにしました。"); loadLabels();
