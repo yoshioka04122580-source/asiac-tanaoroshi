@@ -4,7 +4,7 @@
 // - 表示する文字は textContent だけで入れる。
 import { CONFIG } from "./config.js";
 
-const VERSION = "2026-12-25g";
+const VERSION = "2027-01-02a";
 const LABEL_SWAP = "交換が必要";  // 読めたけれど貼り替えたい（種類は選ばない）
 const $ = id => document.getElementById(id);
 const S = {
@@ -517,6 +517,16 @@ $("resUndo").onclick = () => { if (last) voidRecord(last.opId, last.code, last.q
 function record(code, qty, method, labelKind, labelQty) {
   if (S.session.status === "数え直し" && !S.recount.includes(code)) {
     setNote("ng", "この品番は数え直しの対象ではありません", code); beep(2); flash(false); return false;
+  }
+  // STORES（開始時）の数を超えるときは、本当に記録するか聞く（2027-01-02）
+  const stock = S.stock.get(code);
+  if (stock !== undefined) {
+    const sofar = [...countsOf(code).values()].reduce((t, n) => t + n, 0);
+    if (sofar + qty > stock) {
+      const ok = confirm(`STORES の数より多くなります。\n${itemName(code) || code}\nSTORES（開始時・全部の場所）：${stock}個\nこれまでの確認：${sofar}個 → 記録すると ${sofar + qty}個\n\n読みすぎではありませんか？　本当にあるときだけ OK を押してください。`);
+      seenAt = performance.now();  // 確認のあと、映ったままのラベルをすぐ読み直さない
+      if (!ok) { setNote("note", "記録しませんでした", `${code}　STORES の数を超えるのでやめました`); beep(2); return false; }
+    }
   }
   const body = { code, qty, method };
   // 2個以上でラベルの交換が必要なら、枚数を聞いてから別に付ける
